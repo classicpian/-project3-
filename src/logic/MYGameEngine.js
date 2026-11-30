@@ -3,7 +3,7 @@
 import { MYPlayer } from './MYPlayer.js';
 import { MYCalendar } from './MYCalendar.js';
 import { MYTraitPolicy } from './MYTraitPolicy.js';
-import { MYActivityService } from './MYActivityService.js';
+import { MYActivityService, MY_INFLATION_RATES } from './MYActivityService.js';
 import { MYShopService, MY_SHOP_ITEMS } from './MYShopService.js';
 import { MYEconomyService } from './MYEconomyService.js';
 import { MYExamService, MY_EXAM_THRESHOLDS } from './MYExamService.js';
@@ -86,15 +86,19 @@ export class MYGameEngine {
     if (this.pendingExam) {
       return { status: 'ERROR', reason: '진행 중인 시험을 먼저 제출해야 합니다.' };
     }
-    if (activityId === 'leisure' && this.player.money < 100000) {
-      return {
-        status: 'ERROR',
-        reason: '소지금이 부족해 여가를 즐길 수 없습니다. (필요: 100,000원 / 무료인 휴식을 이용해 주세요)',
-      };
-    }
 
     const date = this.calendar.MYGetDate();
     const schedule = this.calendar.MYGetSchedule();
+    const inflationRate = MY_INFLATION_RATES[date.academicYear] || 2.0;
+    const requiredLeisureCost = Math.round(100000 * inflationRate);
+
+    if (activityId === 'leisure' && this.player.money < requiredLeisureCost) {
+      return {
+        status: 'ERROR',
+        reason: `소지금이 부족해 여가를 즐길 수 없습니다. (필요: ${requiredLeisureCost.toLocaleString()}원 / 무료인 휴식을 이용해 주세요)`,
+      };
+    }
+
     const logs = [];
 
     let activityResult = null;
@@ -110,11 +114,16 @@ export class MYGameEngine {
         weeksToExam: schedule.includes('MIDTERM_EXAM') || schedule.includes('FINAL_EXAM') ? 0 : 99,
       };
 
-      const selectedMode = this.traitPolicy.MYSelectMode(activityId, this.player.MYGetState(), context);
+      const playerState = {
+        ...this.player.MYGetState(),
+        academicYear: date.academicYear,
+      };
+
+      const selectedMode = this.traitPolicy.MYSelectMode(activityId, playerState, context);
       const evalRes = this.activityService.MYEvaluateActivity(
         activityId,
         selectedMode,
-        this.player.MYGetState(),
+        playerState,
         this.shopService.permanentItems
       );
       activityResult = this.activityService.MYApplyResult(this.player, evalRes);

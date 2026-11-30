@@ -1,6 +1,6 @@
 // src/logic/MYShopService.js
 
-// 학년별 영구 아이템 인플레이션 배율
+// 학년별 인플레이션 배율 (영구 아이템 + 소모품 + 기간제/1회성 버프 적용)
 export const MY_INFLATION_RATES = {
   1: 1.0,
   2: 1.25,
@@ -9,7 +9,7 @@ export const MY_INFLATION_RATES = {
 };
 
 export const MY_SHOP_ITEMS = {
-  // 1. 소모품
+  // 1. 소모품 (2학년부터 인플레이션 적용)
   energy_drink: {
     id: 'energy_drink',
     name: '에너지 드링크',
@@ -27,7 +27,7 @@ export const MY_SHOP_ITEMS = {
     effect: { health: -20, stress: -30 },
   },
 
-  // 2. 기간제 / 1회성 버프
+  // 2. 기간제 / 1회성 버프 (2학년부터 인플레이션 적용)
   gpt_plus: {
     id: 'gpt_plus',
     name: 'GPT Plus (4주)',
@@ -96,6 +96,8 @@ export const MY_SHOP_ITEMS = {
   cert_security: { id: 'cert_security', name: '정보보안기사', price: 50000, type: 'cert_ticket', minYear: 3 },
 };
 
+const INFLATION_APPLICABLE_TYPES = new Set(['permanent', 'consumable', 'buff']);
+
 export class MYShopService {
   constructor() {
     this.inventory = {};
@@ -109,11 +111,11 @@ export class MYShopService {
     };
   }
 
-  // 학년별 인플레이션이 반영된 실제 가격 계산 (fixedPrice 아이템은 고정가)
+  // 학년별 인플레이션이 반영된 실제 가격 계산 (fixedPrice 및 시험 응시권은 고정가)
   MYGetItemPrice(itemId, academicYear = 1) {
     const item = MY_SHOP_ITEMS[itemId];
     if (!item) return 0;
-    if (item.type === 'permanent' && !item.fixedPrice) {
+    if (INFLATION_APPLICABLE_TYPES.has(item.type) && !item.fixedPrice) {
       const rate = MY_INFLATION_RATES[academicYear] || 2.0;
       return Math.round(item.price * rate);
     }
@@ -189,7 +191,11 @@ export class MYShopService {
 
     if (item.type === 'consumable') {
       this.inventory[itemId] = (this.inventory[itemId] || 0) + 1;
-      return { ok: true, item, message: `${item.name} 구매 완료 (보유: ${this.inventory[itemId]}개)` };
+      return {
+        ok: true,
+        item,
+        message: `${item.name} 구매 완료 (${finalPrice.toLocaleString()}원, 보유: ${this.inventory[itemId]}개)`,
+      };
     }
 
     if (item.type === 'permanent') {
@@ -210,12 +216,20 @@ export class MYShopService {
 
     if (itemId === 'gpt_plus') {
       this.activeEffects.gptPlusWeeksLeft += 4;
-      return { ok: true, item, message: `GPT Plus 구매 완료 (남은 기간: ${this.activeEffects.gptPlusWeeksLeft}주)` };
+      return {
+        ok: true,
+        item,
+        message: `GPT Plus 구매 완료 (${finalPrice.toLocaleString()}원, 남은 기간: ${this.activeEffects.gptPlusWeeksLeft}주)`,
+      };
     }
 
     if (itemId === 'jokbo') {
       this.activeEffects.jokboActive = true;
-      return { ok: true, item, message: '족보 구매 완료! 다음 시험 요구 지능이 10 감소합니다.' };
+      return {
+        ok: true,
+        item,
+        message: `족보 구매 완료 (${finalPrice.toLocaleString()}원)! 다음 시험 요구 지능이 10 감소합니다.`,
+      };
     }
 
     if (item.type === 'cert_ticket') {

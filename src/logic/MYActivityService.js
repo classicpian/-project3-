@@ -1,8 +1,15 @@
 // src/logic/MYActivityService.js
 
+export const MY_INFLATION_RATES = {
+  1: 1.0,
+  2: 1.25,
+  3: 1.5,
+  4: 2.0,
+};
+
 export const MY_ACTIVITY_RULES = {
   study: { health: -15, intelligence: 20, stress: 15, money: 0 },
-  partTime: { health: -15, intelligence: 0, stress: 15, money: 600000 },
+  partTime: { health: -15, intelligence: 0, stress: 15, money: 500000 },
   leisure: { health: 30, intelligence: 0, stress: -30, money: -100000 },
   rest: { health: 20, intelligence: 0, stress: -15, money: 0 },
 };
@@ -34,10 +41,22 @@ export class MYActivityService {
       money: 1.0,
     };
 
+    const academicYear =
+      playerState?.academicYear ||
+      playerState?.grade ||
+      selectedMode?.academicYear ||
+      1;
+    const inflationRate = MY_INFLATION_RATES[academicYear] || 2.0;
+
     let health = base.health * mult.health;
     let intelligence = base.intelligence * mult.intelligence;
     let stress = base.stress * mult.stress;
     let money = base.money * mult.money;
+
+    // 여가 비용 학년별 인플레이션 적용 (1학년 1.0배 -> 2학년 1.25배 -> 3학년 1.5배 -> 4학년 2.0배)
+    if (activityId === 'leisure' && money < 0) {
+      money *= inflationRate;
+    }
 
     if (playerState.stress >= 70) {
       if (activityId === 'study' && intelligence > 0) {
