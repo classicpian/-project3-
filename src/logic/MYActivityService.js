@@ -28,7 +28,13 @@ const MY_MODE_MULTIPLIERS = {
 };
 
 export class MYActivityService {
-  MYEvaluateActivity(activityId, selectedMode, playerState, permanentItems = []) {
+  MYEvaluateActivity(
+    activityId,
+    selectedMode,
+    playerState,
+    permanentItems = [],
+    penalties = { allActivitiesFactor: 1.0, studyFactor: 1.0 }
+  ) {
     const base = MY_ACTIVITY_RULES[activityId];
     if (!base) {
       throw new Error(`알 수 없는 활동입니다: ${activityId}`);
@@ -48,14 +54,29 @@ export class MYActivityService {
       1;
     const inflationRate = MY_INFLATION_RATES[academicYear] || 2.0;
 
+    const allFactor = penalties?.allActivitiesFactor ?? 1.0;
+    const studyFactor =
+      activityId === 'study' ? (penalties?.studyFactor ?? 1.0) : 1.0;
+
     let health = base.health * mult.health;
     let intelligence = base.intelligence * mult.intelligence;
     let stress = base.stress * mult.stress;
     let money = base.money * mult.money;
 
-    // 여가 비용 학년별 인플레이션 적용 (1학년 1.0배 -> 2학년 1.25배 -> 3학년 1.5배 -> 4학년 2.0배)
+    // 여가 비용 학년별 인플레이션 적용
     if (activityId === 'leisure' && money < 0) {
       money *= inflationRate;
+    }
+
+    // 돌발 이벤트 실패 패널티(다음 주 활동/공부 효율 -20%) 적용
+    if (allFactor !== 1.0) {
+      if (intelligence > 0) intelligence *= allFactor;
+      if (money > 0) money *= allFactor;
+      if (health > 0) health *= allFactor;
+      if (stress < 0) stress *= allFactor;
+    }
+    if (studyFactor !== 1.0 && intelligence > 0) {
+      intelligence *= studyFactor;
     }
 
     if (playerState.stress >= 70) {

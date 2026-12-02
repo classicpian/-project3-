@@ -26,6 +26,7 @@ export class MYGameEngine {
 
     this.restrictedNextWeek = false;
     this.pendingExam = null;
+    this.pendingSuddenEvent = null;
     this.currentMidScore = 0;
     this.endingCandidates = null;
   }
@@ -86,6 +87,9 @@ export class MYGameEngine {
     if (this.pendingExam) {
       return { status: 'ERROR', reason: '진행 중인 시험을 먼저 제출해야 합니다.' };
     }
+    if (this.pendingSuddenEvent) {
+      return { status: 'ERROR', reason: '진행 중인 돌발 이벤트를 먼저 선택해야 합니다.' };
+    }
 
     const date = this.calendar.MYGetDate();
     const schedule = this.calendar.MYGetSchedule();
@@ -119,12 +123,25 @@ export class MYGameEngine {
         academicYear: date.academicYear,
       };
 
+      const penalties = this.eventService.MYConsumeNextWeekPenalties();
+      if (penalties.allActivitiesFactor < 1.0) {
+        logs.push(
+          `지난주 대타 실패 여파로 이번 주 활동 효율이 ${Math.round((1 - penalties.allActivitiesFactor) * 100)}% 감소했습니다.`
+        );
+      }
+      if (activityId === 'study' && penalties.studyFactor < 1.0) {
+        logs.push(
+          `지난주 수강신청 실패 여파로 이번 주 공부 효율이 ${Math.round((1 - penalties.studyFactor) * 100)}% 감소했습니다.`
+        );
+      }
+
       const selectedMode = this.traitPolicy.MYSelectMode(activityId, playerState, context);
       const evalRes = this.activityService.MYEvaluateActivity(
         activityId,
         selectedMode,
         playerState,
-        this.shopService.permanentItems
+        this.shopService.permanentItems,
+        penalties
       );
       activityResult = this.activityService.MYApplyResult(this.player, evalRes);
 
@@ -132,6 +149,38 @@ export class MYGameEngine {
       logs.push(`[${selectedMode.label}] ${selectedMode.reason}`);
     }
 
+    const suddenEvent = this.eventService.MYPickSuddenEvent(0.3);
+    if (suddenEvent) {
+      this.pendingSuddenEvent = { event: suddenEvent, activityResult, logs, date, schedule };
+      return {
+        status: 'WAIT_SUDDEN_EVENT',
+        event: suddenEvent,
+        activityResult,
+        logs,
+      };
+    }
+
+    return this.MYContinueAfterSuddenEvent(activityResult, logs, date, schedule);
+  }
+
+  MYResolveSuddenEvent(choiceKey = 'A') {
+    if (!this.pendingSuddenEvent) {
+      return { status: 'ERROR', reason: '진행 중인 돌발 이벤트가 없습니다.' };
+    }
+
+    const { event, activityResult, logs, date, schedule } = this.pendingSuddenEvent;
+    this.pendingSuddenEvent = null;
+
+    const resolved = this.eventService.MYResolveSuddenEvent(this.player, event, choiceKey);
+    if (!resolved.ok) {
+      return { status: 'ERROR', reason: resolved.reason };
+    }
+
+    logs.push(resolved.message);
+    return this.MYContinueAfterSuddenEvent(activityResult, logs, date, schedule);
+  }
+
+  MYContinueAfterSuddenEvent(activityResult, logs, date, schedule) {
     const hasAiGlasses = this.shopService.permanentItems.includes('ai_glasses');
 
     // 2-1. 전공 시험

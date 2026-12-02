@@ -1,10 +1,333 @@
 // src/logic/MYEventService.js
 
+export const MY_SUDDEN_EVENTS = [
+  {
+    id: 1,
+    title: '과제 마감 3시간 전',
+    description: '마감이 얼마 남지 않았습니다. 어떻게 처리할까요?',
+    options: {
+      A: {
+        label: '오류만 확인하고 제출한다',
+        successRate: 0.85,
+        onSuccess: { intelligence: 10 },
+        onFailure: { stress: 8 },
+      },
+      B: {
+        label: '새로운 기능까지 추가한다',
+        successRate: 0.55,
+        onSuccess: { intelligence: 28 },
+        onFailure: { health: -20, stress: 20 },
+      },
+    },
+  },
+  {
+    id: 2,
+    title: '알바 대타 요청',
+    description: '급하게 알바 대타 요청이 들어왔습니다.',
+    options: {
+      A: {
+        label: '짧은 시간만 맡는다',
+        successRate: 0.85,
+        onSuccess: { money: 60000 },
+        onFailure: { health: -8 },
+      },
+      B: {
+        label: '야간 근무까지 맡는다',
+        successRate: 0.55,
+        onSuccess: { money: 300000 },
+        onFailure: { health: -25, nextWeekAllEfficiencyPenalty: 0.2 },
+      },
+    },
+  },
+  {
+    id: 3,
+    title: '새벽까지 안 풀리는 오류',
+    description: '버그가 새벽까지 잡히지 않습니다.',
+    options: {
+      A: {
+        label: '저장하고 잠을 잔다',
+        successRate: 0.85,
+        onSuccess: { stress: -10 },
+        onFailure: { stress: 5 },
+      },
+      B: {
+        label: '해결할 때까지 붙잡는다',
+        successRate: 0.55,
+        onSuccess: { intelligence: 28 },
+        onFailure: { health: -20, stress: 15 },
+      },
+    },
+  },
+  {
+    id: 4,
+    title: '시험 전날, 아직 반도 못 봤다',
+    description: '내일이 시험인데 진도가 반도 안 나갔습니다.',
+    options: {
+      A: {
+        label: '핵심 내용만 복습한다',
+        successRate: 0.85,
+        onSuccess: { intelligence: 10 },
+        onFailure: { stress: 8 },
+      },
+      B: {
+        label: '밤새 전 범위를 공부한다',
+        successRate: 0.55,
+        onSuccess: { intelligence: 32 },
+        onFailure: { health: -25, stress: 20 },
+      },
+    },
+  },
+  {
+    id: 5,
+    title: '친구의 시험 공부 제안',
+    description: '친구가 함께 시험 공부를 하자고 제안했습니다.',
+    options: {
+      A: {
+        label: '모르는 문제만 서로 확인한다',
+        successRate: 0.85,
+        onSuccess: { intelligence: 8, stress: -5 },
+        onFailure: { stress: 5 },
+      },
+      B: {
+        label: '친구들과 밤샘 스터디를 한다',
+        successRate: 0.55,
+        onSuccess: { intelligence: 25, stress: -5 },
+        onFailure: { health: -20, stress: 15 },
+      },
+    },
+  },
+  {
+    id: 6,
+    title: '팀플 발표 담당 정하기',
+    description: '팀플 발표 역할을 정해야 합니다.',
+    options: {
+      A: {
+        label: '준비된 내용 중 일부를 맡는다',
+        successRate: 0.85,
+        onSuccess: { intelligence: 10 },
+        onFailure: { stress: 8 },
+      },
+      B: {
+        label: '전체 발표와 질의응답을 맡는다',
+        successRate: 0.55,
+        onSuccess: { intelligence: 28 },
+        onFailure: { health: -15, stress: 25 },
+      },
+    },
+  },
+  {
+    id: 7,
+    title: '이해 안 되는 수업 내용',
+    description: '오늘 수업 내용이 머릿속에 잘 들어오지 않습니다.',
+    options: {
+      A: {
+        label: '예제를 따라 하며 복습한다',
+        successRate: 0.85,
+        onSuccess: { intelligence: 10 },
+        onFailure: { stress: 5 },
+      },
+      B: {
+        label: '직접 응용 프로그램을 만들어본다',
+        successRate: 0.55,
+        onSuccess: { intelligence: 28 },
+        onFailure: { health: -15, stress: 20 },
+      },
+    },
+  },
+  {
+    id: 8,
+    title: '교수님의 질문',
+    description: '수업 중 교수님이 돌발 질문을 던지셨습니다.',
+    options: {
+      A: {
+        label: '아는 부분까지만 설명한다',
+        successRate: 0.85,
+        onSuccess: { intelligence: 8, stress: -5 },
+        onFailure: { stress: 8 },
+      },
+      B: {
+        label: '칠판에 나가 전체 풀이에 도전한다',
+        successRate: 0.55,
+        onSuccess: { intelligence: 26 },
+        onFailure: { stress: 25 },
+      },
+    },
+  },
+  {
+    id: 9,
+    title: '수강 신청 직전',
+    description: '수강 신청 시간이 다가왔습니다.',
+    options: {
+      A: {
+        label: '여유 있는 시간대의 강의를 신청한다',
+        successRate: 0.85,
+        onSuccess: { stress: -10 },
+        onFailure: { stress: 5 },
+      },
+      B: {
+        label: '인기 강의의 마지막 자리를 노린다',
+        successRate: 0.55,
+        onSuccess: { stress: -20, intelligence: 10 },
+        onFailure: { stress: 20, nextWeekStudyEfficiencyPenalty: 0.2 },
+      },
+    },
+  },
+  {
+    id: 10,
+    title: '갑자기 잡힌 팀플 회의',
+    description: '예정에 없던 팀플 회의가 잡혔습니다.',
+    options: {
+      A: {
+        label: '맡은 부분만 정리해 간다',
+        successRate: 0.85,
+        onSuccess: { intelligence: 10 },
+        onFailure: { stress: 8 },
+      },
+      B: {
+        label: '전체 자료와 발표 초안까지 준비한다',
+        successRate: 0.55,
+        onSuccess: { intelligence: 28 },
+        onFailure: { health: -20, stress: 20 },
+      },
+    },
+  },
+  {
+    id: 11,
+    title: '축제 마지막 날',
+    description: '캠퍼스 축제의 마지막 날 밤이 찾아왔습니다.',
+    options: {
+      A: {
+        label: '공연 하나만 보고 돌아온다',
+        successRate: 0.85,
+        onSuccess: { stress: -10 },
+        onFailure: { health: -8 },
+      },
+      B: {
+        label: '밤늦게까지 축제를 즐긴다',
+        successRate: 0.55,
+        onSuccess: { stress: -25 },
+        onFailure: { health: -25, stress: 10 },
+      },
+    },
+  },
+  {
+    id: 12,
+    title: '주말에 밀린 공부',
+    description: '주말 동안 밀린 공부를 어떻게 정리할까요?',
+    options: {
+      A: {
+        label: '중요한 내용부터 조금씩 정리한다',
+        successRate: 0.85,
+        onSuccess: { intelligence: 10 },
+        onFailure: { stress: 5 },
+      },
+      B: {
+        label: '하루 종일 도서관에서 몰아서 공부한다',
+        successRate: 0.55,
+        onSuccess: { intelligence: 28 },
+        onFailure: { health: -20, stress: 20 },
+      },
+    },
+  },
+];
+
 export class MYEventService {
   constructor() {
     this.weeksWithoutLeisure = 0; // 여가 미수행 연속 주차
     this.awards = [];             // 대회 수상 및 자격증 기록
     this.eventHistory = [];
+    this.nextWeekAllEfficiencyPenalty = 0;   // 0 ~ 0.5 (예: 0.2면 다음 주 활동 효율 -20%)
+    this.nextWeekStudyEfficiencyPenalty = 0; // 0 ~ 0.5 (예: 0.2면 다음 주 공부 효율 -20%)
+  }
+
+  // 다음 주 활동/공부 효율 배율 조회 및 1주 적용 후 초기화
+  MYConsumeNextWeekPenalties() {
+    const allActivitiesFactor = Math.max(0.1, 1 - (this.nextWeekAllEfficiencyPenalty || 0));
+    const studyFactor = Math.max(0.1, 1 - (this.nextWeekStudyEfficiencyPenalty || 0));
+    this.nextWeekAllEfficiencyPenalty = 0;
+    this.nextWeekStudyEfficiencyPenalty = 0;
+    return { allActivitiesFactor, studyFactor };
+  }
+
+  // 12종 캠퍼스 돌발 이벤트 추첨
+  MYPickSuddenEvent(triggerChance = 0.3, randomValue = Math.random()) {
+    if (randomValue >= triggerChance) {
+      return null;
+    }
+    const idx = Math.floor(Math.random() * MY_SUDDEN_EVENTS.length);
+    return MY_SUDDEN_EVENTS[idx];
+  }
+
+  // 선택지(A / B) 판정 및 플레이어 반영
+  MYResolveSuddenEvent(player, eventObj, choiceKey = 'A', randomValue = Math.random()) {
+    const normalizedKey = String(choiceKey || 'A').toUpperCase() === 'B' ? 'B' : 'A';
+    const option = eventObj?.options?.[normalizedKey] || eventObj?.options?.A;
+    if (!option) {
+      return { ok: false, reason: '유효하지 않은 선택지입니다.' };
+    }
+
+    const success = randomValue < (option.successRate ?? 0.5);
+    const rawEffect = success ? option.onSuccess : option.onFailure;
+
+    const delta = {
+      health: rawEffect.health || 0,
+      intelligence: rawEffect.intelligence || 0,
+      stress: rawEffect.stress || 0,
+      money: rawEffect.money || 0,
+    };
+
+    player.MYApplyDelta(delta);
+
+    if (rawEffect.nextWeekAllEfficiencyPenalty) {
+      this.nextWeekAllEfficiencyPenalty = Math.min(
+        0.5,
+        this.nextWeekAllEfficiencyPenalty + rawEffect.nextWeekAllEfficiencyPenalty
+      );
+    }
+    if (rawEffect.nextWeekStudyEfficiencyPenalty) {
+      this.nextWeekStudyEfficiencyPenalty = Math.min(
+        0.5,
+        this.nextWeekStudyEfficiencyPenalty + rawEffect.nextWeekStudyEfficiencyPenalty
+      );
+    }
+
+    const parts = [];
+    if (delta.health) parts.push(`체력 ${delta.health > 0 ? `+${delta.health}` : delta.health}`);
+    if (delta.intelligence) {
+      parts.push(`지능 ${delta.intelligence > 0 ? `+${delta.intelligence}` : delta.intelligence}`);
+    }
+    if (delta.stress) parts.push(`스트레스 ${delta.stress > 0 ? `+${delta.stress}` : delta.stress}`);
+    if (delta.money) parts.push(`소지금 ${delta.money > 0 ? `+${delta.money.toLocaleString()}원` : `${delta.money.toLocaleString()}원`}`);
+    if (rawEffect.nextWeekAllEfficiencyPenalty) {
+      parts.push(`다음 주 활동 효율 -${Math.round(rawEffect.nextWeekAllEfficiencyPenalty * 100)}%`);
+    }
+    if (rawEffect.nextWeekStudyEfficiencyPenalty) {
+      parts.push(`다음 주 공부 효율 -${Math.round(rawEffect.nextWeekStudyEfficiencyPenalty * 100)}%`);
+    }
+
+    const outcomeText = success ? '성공' : '실패';
+    const summaryText = parts.length > 0 ? ` (${parts.join(', ')})` : '';
+    const message = `[돌발: ${eventObj.title}] ${normalizedKey}안 "${option.label}" ${outcomeText}!${summaryText}`;
+
+    this.eventHistory.push({
+      type: 'CAMPUS_SUDDEN_EVENT',
+      eventId: eventObj.id,
+      title: eventObj.title,
+      choice: normalizedKey,
+      success,
+      delta,
+    });
+
+    return {
+      ok: true,
+      eventId: eventObj.id,
+      title: eventObj.title,
+      choice: normalizedKey,
+      success,
+      delta,
+      message,
+      playerAfter: player.MYGetState(),
+    };
   }
 
   // 여가 수행 여부에 따라 카운트 갱신
