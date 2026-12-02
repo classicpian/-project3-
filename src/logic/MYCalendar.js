@@ -1,21 +1,45 @@
 // src/logic/MYCalendar.js
 
+export function MYCalendarYearForTurn(turn, militaryLeave = null) {
+  const position = Math.min(191, Math.max(0, Number(turn) || 0));
+  const month = ((Math.floor(position / 4) + 2) % 12) + 1;
+  return (
+    2026 +
+    Math.floor(position / 48) +
+    (month < 3 ? 1 : 0) +
+    (militaryLeave && position >= militaryLeave.week ? militaryLeave.years : 0)
+  );
+}
+
 export class MYCalendar {
   constructor(elapsedWeek = 0) {
     this.elapsedWeek = elapsedWeek; // 완료한 주 수 (0 ~ 192)
     this.MAX_WEEKS = 192; // 4년 * 12개월 * 4주
+    this.militaryLeave = null;
   }
 
-  // 현재 날짜 정보 계산[cite: 45]
+  // 현재 날짜 정보 계산
   MYGetDate() {
     if (this.elapsedWeek >= this.MAX_WEEKS) {
+      const calendarYear = MYCalendarYearForTurn(this.elapsedWeek, this.militaryLeave);
       return {
         isGraduated: true,
+        elapsedWeek: this.elapsedWeek,
         academicYear: 4,
+        grade: 4,
         month: 2,
         weekInMonth: 4,
+        weekOfMonth: 4,
         semesterId: 'GRADUATED',
         isVacation: false,
+        isMonthEnd: false,
+        isAssignmentDue: false,
+        isSemesterStart: false,
+        season: '겨울',
+        weather: '맑음',
+        calendarYear,
+        yearIndex: 3,
+        label: `${calendarYear}년 2월 (졸업)`,
       };
     }
 
@@ -37,15 +61,40 @@ export class MYCalendar {
       isVacation = true;
     }
 
+    let season = '봄';
+    if (month >= 6 && month <= 8) season = '여름';
+    else if (month >= 9 && month <= 11) season = '가을';
+    else if (month === 12 || month <= 2) season = '겨울';
+
+    const calendarYear = MYCalendarYearForTurn(this.elapsedWeek, this.militaryLeave);
+    const isMonthEnd = weekInMonth === 4;
+    const isAssignmentDue = (month === 6 || month === 12) && weekInMonth === 4;
+    const isSemesterStart = (month === 3 || month === 9) && weekInMonth === 1;
+
     return {
       isGraduated: false,
       elapsedWeek: this.elapsedWeek,
       academicYear,
+      grade: academicYear,
       month,
       weekInMonth,
+      weekOfMonth: weekInMonth,
       semesterId,
       isVacation,
+      isMonthEnd,
+      isAssignmentDue,
+      isSemesterStart,
+      season,
+      weather: '맑음',
+      calendarYear,
+      yearIndex: academicYear - 1,
+      label: `${academicYear}학년 ${semesterId.endsWith('-VAC') ? '방학' : semesterId.split('-')[1] + '학기'} (${calendarYear}년 ${month}월 ${weekInMonth}주차)`,
     };
+  }
+
+  // 엔진/워커 호환용 현재 상태 조회
+  MYGetCurrentInfo() {
+    return this.MYGetDate();
   }
 
   // 이번 주 고정 학사 일정 조회 (월말 월세, 학기 초 학비, 시험 주차 등)
@@ -85,5 +134,19 @@ export class MYCalendar {
       this.elapsedWeek += 1;
     }
     return this.MYGetDate();
+  }
+
+  // 여러 주(기본 1주) 진행
+  MYAdvanceWeeks(weeks = 1) {
+    const prevDate = this.MYGetDate();
+    const steps = Math.max(0, Number(weeks) || 0);
+    this.elapsedWeek = Math.min(this.MAX_WEEKS, this.elapsedWeek + steps);
+    const nextDate = this.MYGetDate();
+
+    return {
+      finished: nextDate.isGraduated,
+      semesterChanged: prevDate.semesterId !== nextDate.semesterId,
+      date: nextDate,
+    };
   }
 }
