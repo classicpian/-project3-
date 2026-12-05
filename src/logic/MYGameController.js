@@ -5,7 +5,7 @@ import { MYSaveRepository } from './MYSaveRepository.js';
 export class MYGameController {
   constructor(callbacks = {}) {
     this.saveRepo = new MYSaveRepository();
-    this.callbacks = callbacks; // { onState, onWaitExam, onWeekDone, onAdvice, onError }
+    this.callbacks = callbacks; // { onState, onWaitExam, onWeekDone, onEnded, onAdvice, onError }
 
     this.requestSeq = 0;
     this.latestRevision = 0;
@@ -86,10 +86,15 @@ export class MYGameController {
     }
 
     if (msg.type === 'WEEK_DONE') {
-      // 주간 완료 시 자동 저장
       const saveRes = this.saveRepo.MYSaveCheckpoint(msg.state);
       this.callbacks.onWeekDone?.({ ...msg, saveRes });
       this.MYRequestAdvice(msg.state, msg.date);
+      return;
+    }
+
+    if (msg.type === 'ENDED' || msg.status === 'ENDED') {
+      this.saveRepo.MYClearCheckpoint();
+      this.callbacks.onEnded?.(msg);
     }
   }
 
