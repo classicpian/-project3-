@@ -39,8 +39,8 @@ self.onmessage = (event) => {
       return;
     }
 
-    if (type === 'LOAD') {
-      const saved = payload.savedState;
+    if (type === 'LOAD' || type === 'RESTORE') {
+      const saved = payload.savedState || payload.savedData;
       if (!saved || !saved.player) {
         sendError(requestId, '저장된 게임 데이터가 없습니다.');
         return;
@@ -129,8 +129,10 @@ self.onmessage = (event) => {
     if (type === 'BUY') {
       const date = engine.calendar.MYGetDate();
       const res = engine.shopService.MYBuyItem(engine.player, payload.itemId, {
-        isVacation: date.isVacation,
-        academicYear: date.academicYear,
+        date,
+        isVacation: Boolean(date?.isVacation),
+        academicYear: date?.academicYear || 1,
+        month: date?.month || 1,
         awards: engine.eventService.awards,
         hiddenUnlocked: Boolean(payload.hiddenUnlocked),
       });

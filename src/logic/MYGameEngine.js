@@ -4,7 +4,7 @@ import { MYPlayer } from './MYPlayer.js';
 import { MYCalendar } from './MYCalendar.js';
 import { MYTraitPolicy } from './MYTraitPolicy.js';
 import { MYActivityService, MY_INFLATION_RATES } from './MYActivityService.js';
-import { MYShopService, MY_SHOP_ITEMS } from './MYShopService.js';
+import { MYShopService, MY_SHOP_ITEMS, MY_CERT_IDS } from './MYShopService.js';
 import { MYEconomyService } from './MYEconomyService.js';
 import { MYExamService, MY_EXAM_THRESHOLDS } from './MYExamService.js';
 import { MYAssignmentService } from './MYAssignmentService.js';
@@ -78,6 +78,41 @@ export class MYGameEngine {
       baseThreshold = Math.max(0, baseThreshold - 10);
     }
     return baseThreshold;
+  }
+
+  // 상점 아이템 구매 (방학 시즌별 자격증 1회 응시 제한 연동)
+  MYBuyShopItem(itemId, hiddenUnlocked = false) {
+    if (this.endingCandidates) {
+      return { status: 'ENDED', ok: false, reason: '이미 종료된 게임입니다.' };
+    }
+
+    const date = this.calendar.MYGetDate();
+    const res = this.shopService.MYBuyItem(this.player, itemId, {
+      date,
+      isVacation: Boolean(date?.isVacation),
+      academicYear: date?.academicYear || 1,
+      month: date?.month || 1,
+      awards: this.eventService?.awards || [],
+      hiddenUnlocked,
+    });
+
+    return {
+      ...res,
+      state: this.MYExportState(),
+    };
+  }
+
+  // 상점 소모품 사용
+  MYUseShopItem(itemId) {
+    if (this.endingCandidates) {
+      return { status: 'ENDED', ok: false, reason: '이미 종료된 게임입니다.' };
+    }
+
+    const res = this.shopService.MYUseItem(this.player, itemId);
+    return {
+      ...res,
+      state: this.MYExportState(),
+    };
   }
 
   MYRunWeek(activityId) {
@@ -245,21 +280,15 @@ export class MYGameEngine {
     const submitRes = this.examService.MYSubmitAnswers(answers);
     if (!submitRes.ok) return { status: 'ERROR', reason: submitRes.reason };
 
-    // AI 안경 착용 시 10% 확률로 부정행위 적발 -> 즉시 퇴학 엔딩
+    // AI 안경 착용 시 10% 확률로 부정행위 적발 -> MYEndingService의 EXPELLED_CHEATING 엔딩 연결
     if (this.shopService.permanentItems.includes('ai_glasses') && Math.random() < 0.1) {
       this.pendingExam = null;
-      this.endingCandidates = [
-        {
-          id: 'EXPELLED_CHEATING',
-          title: '🚨 부정행위 적발 (퇴학 엔딩)',
-          description: 'AI 안경을 착용하고 시험을 치르다 감독관에게 적발되어 즉시 퇴학 처리되었습니다.',
-        },
-      ];
-      logs.push('🚨 [부정행위 적발] AI 안경 사용이 감독관에게 발각되어 퇴학 처리되었습니다!');
+      const cheatReason =
+        'AI 안경을 착용하고 시험을 치르다 감독관에게 적발되어 즉시 퇴학 처리되었습니다.';
+      logs.push(`🚨 [부정행위 적발] ${cheatReason}`);
+      const endRes = this.MYFinishGame(false, '', false, '', true, cheatReason);
       return {
-        status: 'ENDED',
-        endings: this.endingCandidates,
-        player: this.player.MYGetState(),
+        ...endRes,
         logs,
       };
     }
@@ -328,6 +357,21 @@ export class MYGameEngine {
   }
 
   MYCompleteWeek(activityResult, logs, date, schedule) {
+    // 체력 0 또는 스트레스 100 도달 시 즉시 번아웃 자퇴 엔딩
+    if (this.player.health <= 0 || this.player.stress >= 100) {
+      const burnoutReason =
+        this.player.health <= 0
+          ? '체력이 0에 도달해 더 이상 학업과 일상을 이어갈 수 없게 되었습니다.'
+          : '스트레스가 100에 도달해 극심한 번아웃으로 자퇴하게 되었습니다.';
+      logs.push(`🪫 [번아웃 자퇴] ${burnoutReason}`);
+      const endRes = this.MYFinishGame(false, '', true, burnoutReason, false, '');
+      return {
+        ...endRes,
+        activityResult,
+        logs,
+      };
+    }
+
     if (!date.isVacation && date.weekInMonth === 4 && !schedule.includes('FINAL_EXAM')) {
       const prevThreshold = this.MYGetPrevExamThreshold(date);
       const hasGpt = this.shopService.activeEffects.gptPlusWeeksLeft > 0;
@@ -439,15 +483,43 @@ export class MYGameEngine {
     return { ok: true, requiredIntelligence, ...res };
   }
 
-  MYFinishGame(isBankrupt, bankruptReason = '') {
+  MYFinishGame(
+    isBankrupt,
+    bankruptReason = '',
+    isBurnout = false,
+    burnoutReason = '',
+    isCheating = false,
+    cheatingReason = ''
+  ) {
+    const awards = this.eventService?.awards || [];
+    const passedCerts = awards.filter((id) => MY_CERT_IDS.includes(id));
+
     this.endingCandidates = this.endingService.MYEvaluateEndings({
       gpa: this.examService.MYGetCumulativeGPA(),
-      awardCount: this.eventService.awards.length,
+      awardCount: awards.length,
       money: this.player.money,
+      intelligence: this.player.intelligence,
+      toeicScore: this.player.toeicScore || 0,
+      passedCerts,
+      isCheating,
+      cheatingReason,
       isBankrupt,
       bankruptReason,
+      isBurnout,
+      burnoutReason,
     });
-    return { status: 'ENDED', endings: this.endingCandidates, player: this.player.MYGetState() };
+
+    return {
+      status: 'ENDED',
+      endings: this.endingCandidates,
+      player: this.player.MYGetState(),
+      ending: this.endingCandidates,
+      bState: {
+        academicRecords: this.examService.academicRecords,
+        awards: this.eventService.awards,
+      },
+      completedWeeks: this.calendar.elapsedWeek,
+    };
   }
 
   MYExportState() {
@@ -456,6 +528,7 @@ export class MYGameEngine {
 
     return {
       elapsedWeek: this.calendar.elapsedWeek,
+      completedWeeks: this.calendar.elapsedWeek,
       player: this.player.MYGetState(),
       examThreshold: this.MYGetTargetExamThreshold(),
       hackathonThreshold: date.isVacation ? null : baseThreshold + 50,
@@ -468,6 +541,11 @@ export class MYGameEngine {
       activeEffects: this.shopService.activeEffects,
       academicRecords: this.examService.academicRecords,
       awards: this.eventService.awards,
+      ending: this.endingCandidates,
+      bState: {
+        academicRecords: this.examService.academicRecords,
+        awards: this.eventService.awards,
+      },
     };
   }
 }
