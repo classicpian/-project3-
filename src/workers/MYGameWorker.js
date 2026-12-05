@@ -27,6 +27,7 @@ function MYRestoreEngineState(savedData) {
   engine.restrictedNextWeek = savedData.restrictedNextWeek || false;
   engine.currentMidScore = savedData.currentMidScore || 0;
   engine.shopService.inventory = savedData.inventory || {};
+  engine.shopService.certAttemptsByVacation=Object.fromEntries(Object.entries(savedData.certAttemptsByVacation||{}).map(([season,ids])=>[season,new Set(ids)]));
   engine.shopService.permanentItems = savedData.permanentItems || [];
   engine.shopService.activeEffects = savedData.activeEffects || {
     gptPlusWeeksLeft: 0,
@@ -44,7 +45,10 @@ function MYRestoreEngineState(savedData) {
   engine.shopService.weeklyUseCount = savedData.weeklyUseCount || {};
   engine.eventService.weeksWithoutLeisure = savedData.weeksWithoutLeisure || 0;
   engine.eventService.eventHistory = savedData.eventHistory || [];
+  engine.eventService.nextWeekAllEfficiencyPenalty=savedData.nextWeekAllEfficiencyPenalty||0;
+  engine.eventService.nextWeekStudyEfficiencyPenalty=savedData.nextWeekStudyEfficiencyPenalty||0;
   engine.endingCandidates = savedData.endingCandidates || null;
+  if(engine.endingCandidates&&elapsedWeek===192&&!engine.endingCandidates.some(e=>['BANKRUPT','bankrupt','BURNOUT','EXPELLED_CHEATING'].includes(e.id)))engine.MYFinishGame(false);
 }
 
 // 메인 스레드 메시지 처리
@@ -65,8 +69,8 @@ function MYHandleWorkerMessage(event) {
       return;
     }
 
-    if (type === 'RESTORE') {
-      MYRestoreEngineState(payload.savedData);
+    if (type === 'RESTORE'||type==='LOAD') {
+      MYRestoreEngineState(payload.savedData||payload.savedState);
       revision += 1;
       self.postMessage({
         type: 'STATE',
@@ -88,6 +92,7 @@ function MYHandleWorkerMessage(event) {
       return;
     }
 
+    if(engine.pendingSuddenEvent&&type!=='RESOLVE_SUDDEN_EVENT'){self.postMessage({type:'ERROR',requestId,revision,reason:'이벤트 선택을 먼저 완료해주세요.'});return;}
     // 시험 대기 중에는 답안 제출 외 명령 차단
     if (engine.pendingExam && type !== 'SUBMIT_EXAM') {
       self.postMessage({
@@ -105,13 +110,10 @@ function MYHandleWorkerMessage(event) {
     if(type==='RUN_WEEK' && !['study','partTime','leisure','rest'].includes(payload.activityId)) {
       self.postMessage({type:'ERROR',requestId,revision,reason:'올바른 활동을 선택해주세요.'});return;
     }
-    if(type==='RUN_WEEK' && payload.activityId==='leisure' && !engine.restrictedNextWeek && engine.player.money<100000) {
-      self.postMessage({type:'ERROR',requestId,revision,reason:'여가 비용 100,000원이 부족합니다.'});return;
-    }
     if (type === 'BUY') {
       const date = engine.calendar.MYGetDate();
       const res = engine.shopService.MYBuyItem(engine.player, payload.itemId, {
-        isVacation: date.isVacation,
+        date,month:date.month,isVacation: date.isVacation,
         academicYear: date.academicYear, awards: engine.eventService.awards, hiddenUnlocked: Boolean(payload.hiddenUnlocked),
       });
       if (!res.ok) {
@@ -148,16 +150,18 @@ function MYHandleWorkerMessage(event) {
       return;
     }
 
-    if (type === 'RUN_WEEK') {
-      const res = engine.MYRunWeek(payload.activityId);
+    if (type === 'RUN_WEEK'||type==='RESOLVE_SUDDEN_EVENT') {
+      const res = type==='RUN_WEEK'?engine.MYRunWeek(payload.activityId):engine.MYResolveSuddenEvent(payload.choice);
       revision += 1;
 
+      if(res.status==='WAIT_SUDDEN_EVENT'){self.postMessage({type:'WAIT_SUDDEN_EVENT',requestId,revision,event:res.event});return;}
       if (res.status === 'WAIT_EXAM') {
         self.postMessage({
           type: 'WAIT',
           requestId,
           revision,
           kind: 'EXAM',
+          suddenResult:res.suddenResult,
           exam: res.exam,
           logs: res.logs,
         });
@@ -245,6 +249,7 @@ function MYHandleWorkerMessage(event) {
       });
       return;
     }
+    self.postMessage({type:'ERROR',requestId,revision,reason:'지원하지 않는 게임 요청입니다.'});
   } catch (err) {
     self.postMessage({
       type: 'ERROR',

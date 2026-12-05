@@ -51,7 +51,7 @@ export class MYGameController {
 
   // GameWorker로 명령 전송 (중복 입력 차단)
   MYSendCommand(type, payload = {}) {
-    if (this.isBusy && type !== 'SUBMIT_EXAM') {
+    if (this.isBusy && !['SUBMIT_EXAM','RESOLVE_SUDDEN_EVENT'].includes(type)) {
       this.callbacks.onError?.('이전 요청을 처리 중입니다.');
       return;
     }
@@ -79,6 +79,7 @@ export class MYGameController {
       return;
     }
 
+    if(msg.type==='WAIT_SUDDEN_EVENT'){this.callbacks.onWaitSuddenEvent?.(msg);return;}
     if (msg.type === 'STATE') {
       this.callbacks.onState?.(msg);
       this.MYRequestAdvice(msg.state, msg.date);
@@ -96,7 +97,10 @@ export class MYGameController {
       const saveRes = this.callbacks.onWeekDone ? null : this.saveRepo.MYSaveCheckpoint(msg.state);
       this.callbacks.onWeekDone?.({ ...msg, saveRes });
       this.MYRequestAdvice(msg.state, msg.date);
+      if(msg.ended)this.callbacks.onEnded?.(msg);
+      return;
     }
+    if(msg.type==='ENDED'||msg.status==='ENDED'){this.callbacks.onEnded?.(msg);}
   }
 
   // AdvisorWorker에 병행 상태 조회 요청

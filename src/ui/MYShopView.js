@@ -1,3 +1,4 @@
+import {MYGetVacationSeasonKey} from '../logic/MYShopService.js';
 let MYShopCategory='supplies';
 const MY_SHOP_ART={gpt_plus:"assets/chatgpt-logo.svg",gemini_sub:"assets/gemini-logo.svg"};
 function MYProductArt(id,className){const img=MYElement("img",className);img.src=MY_SHOP_ART[id]||"assets/shop-"+id+".svg";img.alt=id==="gemini_sub"?"Google Gemini 공식 로고":id==="gpt_plus"?"OpenAI 공식 로고":"";return img;}
@@ -7,7 +8,7 @@ function MYIcon(key){const img=MYElement('img','');img.src='assets/icon-'+key+'.
 function MYEffects(item){
  if(['cert_ticket','vacation_ticket'].includes(item.type)){
   const note=MYElement('div','shop-exam-note');
-  const rows=item.type==='cert_ticket'?[['응시',item.minYear+'학년부터'],['합격','3 / 4 정답']]:[['응시','방학 말']];
+  const rows=item.type==='cert_ticket'?[['응시',item.minYear+'학년부터'],['합격','3 / 4 정답'],['기회','종류별 방학 1회']]:[['응시','방학 말']];
   for(const [label,value] of rows){const row=MYElement('div','shop-exam-line');row.append(MYElement('span','',label),MYElement('strong','',value));note.append(row);}return note;
  }
  const effects=item.effect?Object.entries(item.effect).map(([key,value])=>[key,{health:'체력',intelligence:'지능',stress:'스트레스'}[key]||key,(value>0?'+':'')+value,(key==='stress'?value<0:value>0)?'good':'bad']):MY_SPECIAL_EFFECTS[item.id]||[['study','합격 기준','3 / 4 정답','neutral'],['intelligence','응시 학년',item.minYear+'학년부터','neutral']];
@@ -17,6 +18,8 @@ function MYEffects(item){
 let MYShopSelected=null;
 export function MYBuildShop(body,state,items,onAction,hiddenUnlocked){
  const raw=state.bState,year=Math.min(4,Math.floor(state.completedWeeks/48)+1),month=((Math.floor(state.completedWeeks/4)+2)%12)+1,vacation=[7,8,1,2].includes(month);
+ const seasonKey=MYGetVacationSeasonKey({isVacation:vacation,academicYear:year,month});
+ const attempts=raw.certAttemptsByVacation?.[seasonKey]||[];
  body.replaceChildren();
  const host=body.parentElement;host.querySelector('.shop-checkout')?.remove();
  const wallet=MYElement('div','shop-wallet'),walletLabel=MYElement('span','wallet-label');walletLabel.append(MYIcon('money'),MYElement('span','','소지금'));wallet.append(walletLabel,MYElement('strong','',state.player.money.toLocaleString('ko-KR')+'원'));body.append(wallet);
@@ -24,6 +27,10 @@ export function MYBuildShop(body,state,items,onAction,hiddenUnlocked){
  for(const [id,name,artIndex] of [['supplies','소모품·구독','energy_drink'],['equipment','생활 장비','new_pc'],['exams','시험 접수','certificate']]){
   const b=MYElement('button',''),art=MYProductArt(artIndex,'shop-category-art');art.setAttribute('aria-hidden','true');b.append(art,MYElement('span','',name));b.type='button';b.setAttribute('aria-pressed',String(MYShopCategory===id));b.addEventListener('click',()=>{MYShopCategory=id;MYShopSelected=null;MYBuildShop(body,state,items,onAction,hiddenUnlocked);});tabs.append(b);
  }body.append(tabs);
+ if(MYShopCategory==='exams'){
+   const note=MYElement('div','cert-season-banner'),icon=MYIcon('study');
+   note.append(icon,MYElement('strong','',vacation?year+'학년 '+([7,8].includes(month)?'여름방학':'겨울방학')+' · 자격증 7종':'자격증 접수는 방학에 열려요'),MYElement('span','',vacation?'종류별 1회 · 불합격하면 다음 방학에 재도전':'정보처리기사 2학년부터 · 빅데이터·정보보안기사 3학년부터'));body.append(note);
+ }
  const grid=MYElement('div','shop-item-grid'),checkout=MYElement('div','shop-checkout');
  const selection=MYElement('div','shop-selection'),selectedName=MYElement('span','','상품을 선택해주세요'),total=MYElement('strong','','0원');selection.append(selectedName,total);
  const purchase=MYElement('button','shop-purchase','구매하기');purchase.type='button';purchase.disabled=true;checkout.append(selection,purchase);
@@ -41,10 +48,14 @@ export function MYBuildShop(body,state,items,onAction,hiddenUnlocked){
   const well=MYElement('div','shop-art-well');well.append(art);if(['gemini_sub','gpt_plus'].includes(item.id)){well.classList.add('gemini-brand');well.append(MYElement('span','gemini-wordmark',item.id==='gpt_plus'?'ChatGPT':'Gemini'));}select.append(well,MYElement('h3','',item.name.replace('👓 ','')),MYElement('strong','shop-price',price.toLocaleString('ko-KR')+'원'));card.append(select,MYEffects(item));
   const ownedText=item.type==='consumable'?'보유 '+owned+'개 · 주 '+item.weeklyLimit+'회':permanent?'보유 중':category==='exams'?'방학 접수':item.type==='permanent'?'영구 효과':'';
   card.append(MYElement('p','shop-owned',ownedText));
-  const blocked=state.ending?'게임 종료':permanent?'보유 중':category==='exams'&&!vacation?'방학 전용':item.minYear>year?item.minYear+'학년부터':(raw.awards||[]).includes(item.id)?'취득 완료':item.type==='cert_ticket'&&raw.activeEffects?.pendingCertId?'접수 중':item.id==='toeic_ticket'&&raw.activeEffects?.toeicPending?'접수 중':item.id==='jokbo'&&raw.activeEffects?.jokboActive?'적용 중':state.player.money<price?'금액 부족':'';
+  const blocked=state.ending?'게임 종료':permanent?'보유 중':category==='exams'&&!vacation?'방학 전용':item.minYear>year?item.minYear+'학년부터':(raw.awards||[]).includes(item.id)?'취득 완료':item.type==='cert_ticket'&&attempts.includes(item.id)?'이번 방학 응시 완료':item.type==='cert_ticket'&&raw.activeEffects?.pendingCertId?'접수 중':item.id==='toeic_ticket'&&raw.activeEffects?.toeicPending?'접수 중':item.id==='jokbo'&&raw.activeEffects?.jokboActive?'적용 중':state.player.money<price?'금액 부족':'';
   select.addEventListener('click',()=>MYChoose(item,price,blocked,card));cards.push(card);
   if(item.type==='consumable'){
    const use=MYElement('button','shop-use','보유 아이템 사용');use.type='button';use.disabled=!!state.ending||!owned||(raw.weeklyUseCount?.[item.id]||0)>=item.weeklyLimit;use.addEventListener('click',()=>onAction('USE_ITEM',{itemId:item.id}));card.append(use);
+  }
+  if(item.type==='cert_ticket'){
+   const status=MYElement('div','cert-attempt-state',raw.awards?.includes(item.id)?'취득 완료':raw.activeEffects?.pendingCertId===item.id?'접수 완료 · 다음 주 시험':attempts.includes(item.id)?'이번 방학 응시 완료 · 다음 방학 재도전':item.minYear>year?item.minYear+'학년부터 응시 가능':raw.activeEffects?.pendingCertId?'다른 자격증 시험 접수 중':vacation?'이번 방학 응시 가능':'방학에 접수 가능');
+    if(attempts.includes(item.id))status.classList.add('is-used');card.append(status);
   }
   grid.append(card);if(MYShopSelected===item.id)MYChoose(item,price,blocked,card);
  }

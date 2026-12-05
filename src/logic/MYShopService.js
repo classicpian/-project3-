@@ -1,6 +1,6 @@
 // src/logic/MYShopService.js
 
-// 학년별 영구 아이템 인플레이션 배율
+// 학년별 인플레이션 배율 (영구 아이템 + 소모품 + 기간제/1회성 버프 적용)
 export const MY_INFLATION_RATES = {
   1: 1.0,
   2: 1.25,
@@ -8,8 +8,19 @@ export const MY_INFLATION_RATES = {
   4: 2.0,
 };
 
+// 자격증 7종
+export const MY_CERT_IDS = [
+  'cert_sqld',
+  'cert_adsp',
+  'cert_linux2',
+  'cert_net2',
+  'cert_eip',
+  'cert_bigdata',
+  'cert_security',
+];
+
 export const MY_SHOP_ITEMS = {
-  // 1. 소모품
+  // 1. 소모품 (2학년부터 인플레이션 적용)
   energy_drink: {
     id: 'energy_drink',
     name: '에너지 드링크',
@@ -27,7 +38,7 @@ export const MY_SHOP_ITEMS = {
     effect: { health: -20, stress: -30 },
   },
 
-  // 2. 기간제 / 1회성 버프
+  // 2. 기간제 / 1회성 버프 (2학년부터 인플레이션 적용)
   gpt_plus: {
     id: 'gpt_plus',
     name: 'GPT Plus (4주)',
@@ -83,24 +94,34 @@ export const MY_SHOP_ITEMS = {
     type: 'vacation_ticket',
   },
 
-  // 5. 방학 전용 자격증 10종 (입문 1학년~ / 중급 2학년~ / 고급 3학년~)
+  // 5. 방학 전용 자격증 7종 (방학 시즌마다 종류별 1회 응시 가능)
   cert_sqld: { id: 'cert_sqld', name: 'SQLD', price: 50000, type: 'cert_ticket', minYear: 1 },
   cert_adsp: { id: 'cert_adsp', name: 'ADsP', price: 50000, type: 'cert_ticket', minYear: 1 },
   cert_linux2: { id: 'cert_linux2', name: '리눅스마스터 2급', price: 50000, type: 'cert_ticket', minYear: 1 },
   cert_net2: { id: 'cert_net2', name: '네트워크관리사 2급', price: 50000, type: 'cert_ticket', minYear: 1 },
-  cert_linux1: { id: 'cert_linux1', name: '리눅스마스터 1급', price: 50000, type: 'cert_ticket', minYear: 2 },
-  cert_aws_saa: { id: 'cert_aws_saa', name: 'AWS SAA', price: 50000, type: 'cert_ticket', minYear: 2 },
-  cert_eip_ind: { id: 'cert_eip_ind', name: '정보처리산업기사', price: 50000, type: 'cert_ticket', minYear: 2 },
-  cert_eip: { id: 'cert_eip', name: '정보처리기사', price: 50000, type: 'cert_ticket', minYear: 3 },
+  cert_eip: { id: 'cert_eip', name: '정보처리기사', price: 50000, type: 'cert_ticket', minYear: 2 },
   cert_bigdata: { id: 'cert_bigdata', name: '빅데이터분석기사', price: 50000, type: 'cert_ticket', minYear: 3 },
   cert_security: { id: 'cert_security', name: '정보보안기사', price: 50000, type: 'cert_ticket', minYear: 3 },
 };
+
+const INFLATION_APPLICABLE_TYPES = new Set(['permanent', 'consumable', 'buff']);
+
+// 방학 시즌 키 생성 (예: 1-summer, 1-winter, 2-summer...)
+export function MYGetVacationSeasonKey(dateOrContext) {
+  if (!dateOrContext?.isVacation) return null;
+  const year = dateOrContext.academicYear || 1;
+  const month = dateOrContext.month || 7;
+  const season = month === 7 || month === 8 ? 'summer' : 'winter';
+  return `${year}-${season}`;
+}
 
 export class MYShopService {
   constructor() {
     this.inventory = {};
     this.permanentItems = [];
     this.weeklyUseCount = {};
+    // 방학 시즌 키 -> 해당 방학에 응시/접수한 certId Set
+    this.certAttemptsByVacation = {};
     this.activeEffects = {
       gptPlusWeeksLeft: 0,
       jokboActive: false,
@@ -109,11 +130,11 @@ export class MYShopService {
     };
   }
 
-  // 학년별 인플레이션이 반영된 실제 가격 계산 (fixedPrice 아이템은 고정가)
+  // 학년별 인플레이션이 반영된 실제 가격 계산 (fixedPrice 및 시험 응시권은 고정가)
   MYGetItemPrice(itemId, academicYear = 1) {
     const item = MY_SHOP_ITEMS[itemId];
     if (!item) return 0;
-    if (item.type === 'permanent' && !item.fixedPrice) {
+    if (INFLATION_APPLICABLE_TYPES.has(item.type) && !item.fixedPrice) {
       const rate = MY_INFLATION_RATES[academicYear] || 2.0;
       return Math.round(item.price * rate);
     }
@@ -137,12 +158,11 @@ export class MYShopService {
       return { ok: false, reason: '존재하지 않는 아이템입니다.' };
     }
 
-    const {
-      isVacation = false,
-      academicYear = 1,
-      awards = [],
-      hiddenUnlocked = false,
-    } = context;
+    const dateObj = context.date || context;
+    const isVacation = Boolean(context.isVacation ?? dateObj?.isVacation ?? false);
+    const academicYear = context.academicYear ?? dateObj?.academicYear ?? 1;
+    const awards = context.awards || [];
+    const hiddenUnlocked = Boolean(context.hiddenUnlocked);
 
     if (item.isHidden && !hiddenUnlocked) {
       return {
@@ -163,6 +183,7 @@ export class MYShopService {
       return { ok: false, reason: `${item.name}은(는) 방학 기간에만 신청할 수 있습니다.` };
     }
 
+    let seasonKey = null;
     if (item.type === 'cert_ticket') {
       if (item.minYear && academicYear < item.minYear) {
         return { ok: false, reason: `${item.name}은(는) ${item.minYear}학년부터 응시할 수 있습니다.` };
@@ -173,6 +194,18 @@ export class MYShopService {
       if (this.activeEffects.pendingCertId) {
         const pendingName = MY_SHOP_ITEMS[this.activeEffects.pendingCertId]?.name || '자격증';
         return { ok: false, reason: `이미 [${pendingName}] 시험이 접수되어 있습니다.` };
+      }
+
+      seasonKey = MYGetVacationSeasonKey({
+        isVacation,
+        academicYear,
+        month: context.month ?? dateObj?.month ?? 7,
+      });
+      if (seasonKey && this.certAttemptsByVacation[seasonKey]?.has(itemId)) {
+        return {
+          ok: false,
+          reason: `이번 방학에는 ${item.name}을 이미 1회 응시했습니다. 다음 방학에 다시 도전해 주세요.`,
+        };
       }
     }
 
@@ -189,7 +222,11 @@ export class MYShopService {
 
     if (item.type === 'consumable') {
       this.inventory[itemId] = (this.inventory[itemId] || 0) + 1;
-      return { ok: true, item, message: `${item.name} 구매 완료 (보유: ${this.inventory[itemId]}개)` };
+      return {
+        ok: true,
+        item,
+        message: `${item.name} 구매 완료 (${finalPrice.toLocaleString()}원, 보유: ${this.inventory[itemId]}개)`,
+      };
     }
 
     if (item.type === 'permanent') {
@@ -210,17 +247,35 @@ export class MYShopService {
 
     if (itemId === 'gpt_plus') {
       this.activeEffects.gptPlusWeeksLeft += 4;
-      return { ok: true, item, message: `GPT Plus 구매 완료 (남은 기간: ${this.activeEffects.gptPlusWeeksLeft}주)` };
+      return {
+        ok: true,
+        item,
+        message: `GPT Plus 구매 완료 (${finalPrice.toLocaleString()}원, 남은 기간: ${this.activeEffects.gptPlusWeeksLeft}주)`,
+      };
     }
 
     if (itemId === 'jokbo') {
       this.activeEffects.jokboActive = true;
-      return { ok: true, item, message: '족보 구매 완료! 다음 시험 요구 지능이 10 감소합니다.' };
+      return {
+        ok: true,
+        item,
+        message: `족보 구매 완료 (${finalPrice.toLocaleString()}원)! 다음 시험 요구 지능이 10 감소합니다.`,
+      };
     }
 
     if (item.type === 'cert_ticket') {
+      if (seasonKey) {
+        if (!this.certAttemptsByVacation[seasonKey]) {
+          this.certAttemptsByVacation[seasonKey] = new Set();
+        }
+        this.certAttemptsByVacation[seasonKey].add(itemId);
+      }
       this.activeEffects.pendingCertId = itemId;
-      return { ok: true, item, message: `[${item.name}] 접수 완료! 다음 주에 자격증 시험(4문제, 3문제 이상 합격)을 치릅니다.` };
+      return {
+        ok: true,
+        item,
+        message: `[${academicYear}학년 ${(context.month ?? dateObj?.month ?? 7) === 7 || (context.month ?? dateObj?.month ?? 7) === 8 ? '여름방학' : '겨울방학'}] ${item.name} 접수 완료! (해당 방학 1회 응시 · 4문제 중 3문제 이상 합격)`,
+      };
     }
 
     if (itemId === 'toeic_ticket') {

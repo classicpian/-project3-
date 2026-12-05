@@ -3,8 +3,8 @@
 import { MYPlayer } from './MYPlayer.js';
 import { MYCalendar } from './MYCalendar.js';
 import { MYTraitPolicy } from './MYTraitPolicy.js';
-import { MYActivityService } from './MYActivityService.js';
-import { MYShopService, MY_SHOP_ITEMS } from './MYShopService.js';
+import { MYActivityService,MY_INFLATION_RATES } from './MYActivityService.js';
+import { MYShopService, MY_SHOP_ITEMS, MY_CERT_IDS } from './MYShopService.js';
 import { MYEconomyService } from './MYEconomyService.js';
 import { MYExamService, MY_EXAM_THRESHOLDS } from './MYExamService.js';
 import { MYAssignmentService } from './MYAssignmentService.js';
@@ -27,6 +27,7 @@ export class MYGameEngine {
 
     this.restrictedNextWeek = false;
     this.pendingExam = null;
+    this.pendingSuddenEvent = null;
     this.currentMidScore = 0;
     this.endingCandidates = null;
     this.competitionRecords=[];
@@ -82,24 +83,63 @@ export class MYGameEngine {
     return baseThreshold;
   }
 
+  // 상점 아이템 구매 (방학 시즌별 자격증 1회 응시 제한 연동)
+  MYBuyShopItem(itemId, hiddenUnlocked = false) {
+    if (this.endingCandidates) {
+      return { status: 'ENDED', ok: false, reason: '이미 종료된 게임입니다.' };
+    }
+
+    const date = this.calendar.MYGetDate();
+    const res = this.shopService.MYBuyItem(this.player, itemId, {
+      date,
+      isVacation: Boolean(date?.isVacation),
+      academicYear: date?.academicYear || 1,
+      month: date?.month || 1,
+      awards: this.eventService?.awards || [],
+      hiddenUnlocked,
+    });
+
+    return {
+      ...res,
+      state: this.MYExportState(),
+    };
+  }
+
+  // 상점 소모품 사용
+  MYUseShopItem(itemId) {
+    if (this.endingCandidates) {
+      return { status: 'ENDED', ok: false, reason: '이미 종료된 게임입니다.' };
+    }
+
+    const res = this.shopService.MYUseItem(this.player, itemId);
+    return {
+      ...res,
+      state: this.MYExportState(),
+    };
+  }
+
   MYRunWeek(activityId) {
     if (this.endingCandidates) {
       return { status: 'ENDED', endings: this.endingCandidates };
     }
+    if(this.pendingSuddenEvent)return {status:'ERROR',reason:'진행 중인 이벤트를 먼저 선택해주세요.'};
     if (this.pendingExam) {
       return { status: 'ERROR', reason: '진행 중인 시험을 먼저 제출해야 합니다.' };
     }
-    if (!this.restrictedNextWeek && activityId === 'leisure' && this.player.money < 100000) {
+    const date = this.calendar.MYGetDate();
+    const requiredLeisureCost=Math.round(100000*(MY_INFLATION_RATES[date.academicYear]||2));
+    if (!this.restrictedNextWeek && activityId === 'leisure' && this.player.money < requiredLeisureCost) {
       return {
         status: 'ERROR',
-        reason: '소지금이 부족해 여가를 즐길 수 없습니다. (필요: 100,000원 / 무료인 휴식을 이용해 주세요)',
+        reason: `소지금이 부족해 여가를 즐길 수 없습니다. (필요: ${requiredLeisureCost.toLocaleString()}원 / 무료인 휴식을 이용해 주세요)`,
       };
     }
 
-    const date = this.calendar.MYGetDate();
     const schedule = this.calendar.MYGetSchedule();
     const logs = [];
 
+    const penalties=this.eventService.MYConsumeNextWeekPenalties();
+    const wasRestricted=this.restrictedNextWeek;
     let activityResult = null;
     if (this.restrictedNextWeek) {
       this.restrictedNextWeek = false;
@@ -117,8 +157,8 @@ export class MYGameEngine {
       const evalRes = this.activityService.MYEvaluateActivity(
         activityId,
         selectedMode,
-        this.player.MYGetState(),
-        this.shopService.permanentItems
+        {...this.player.MYGetState(),academicYear:date.academicYear},
+        this.shopService.permanentItems, penalties
       );
       activityResult = this.activityService.MYApplyResult(this.player, evalRes);
 
@@ -126,6 +166,21 @@ export class MYGameEngine {
       logs.push(`[${selectedMode.label}] ${selectedMode.reason}`);
     }
 
+    const event=wasRestricted?null:this.eventService.MYPickSuddenEvent(.3,Math.random(),{date,activityId,week:this.calendar.elapsedWeek});
+    if(event){this.pendingSuddenEvent={event,activityResult,logs,date,schedule};return {status:'WAIT_SUDDEN_EVENT',event};}
+    return this.MYContinueAfterSuddenEvent(activityResult,logs,date,schedule);
+  }
+  MYResolveSuddenEvent(choice){
+    if(!this.pendingSuddenEvent)return {status:'ERROR',reason:'선택할 이벤트가 없습니다.'};
+    if(!['A','B'].includes(choice))return {status:'ERROR',reason:'A 또는 B를 선택해주세요.'};
+    const {event,activityResult,logs,date,schedule}=this.pendingSuddenEvent;
+    const outcome=this.eventService.MYResolveSuddenEvent(this.player,event,choice);
+    if(!outcome.ok)return {status:'ERROR',reason:outcome.reason};
+    this.eventService.eventHistory.at(-1).week=this.calendar.elapsedWeek;
+    this.pendingSuddenEvent=null;logs.push(outcome.message);
+    return {...this.MYContinueAfterSuddenEvent(activityResult,logs,date,schedule),suddenResult:outcome};
+  }
+  MYContinueAfterSuddenEvent(activityResult,logs,date,schedule){
     const hasAiGlasses = this.shopService.permanentItems.includes('ai_glasses');
 
     // 2-1. 전공 시험
@@ -208,20 +263,9 @@ export class MYGameEngine {
     // AI 안경 착용 시 10% 확률로 부정행위 적발 -> 즉시 퇴학 엔딩
     if (this.shopService.permanentItems.includes('ai_glasses') && Math.random() < 0.1) {
       this.pendingExam = null;
-      this.endingCandidates = [
-        {
-          id: 'EXPELLED_CHEATING',
-          title: '🚨 부정행위 적발 (퇴학 엔딩)',
-          description: 'AI 안경을 착용하고 시험을 치르다 감독관에게 적발되어 즉시 퇴학 처리되었습니다.',
-        },
-      ];
-      logs.push('🚨 [부정행위 적발] AI 안경 사용이 감독관에게 발각되어 퇴학 처리되었습니다!');
-      return {
-        status: 'ENDED',
-        endings: this.endingCandidates,
-        player: this.player.MYGetState(),
-        logs,
-      };
+      const reason='AI 안경을 착용하고 시험을 치르다 감독관에게 적발되어 즉시 퇴학 처리되었습니다.';
+      logs.push('부정행위 적발: '+reason);
+      return {...this.MYFinishGame(false,'',false,'',true,reason),logs};
     }
 
     // 문항별 정답 및 한 줄 해설 로그 추가
@@ -290,6 +334,11 @@ export class MYGameEngine {
     return result;
   }
   MYCompleteWeek(activityResult, logs, date, schedule) {
+    if(this.player.health<=0||this.player.stress>=100){
+      const reason=this.player.health<=0?'체력이 0에 도달해 더 이상 학업과 일상을 이어갈 수 없게 되었습니다.':'스트레스가 100에 도달해 극심한 번아웃으로 자퇴하게 되었습니다.';
+      logs.push('번아웃 자퇴: '+reason);
+      return {...this.MYFinishGame(false,'',true,reason),logs,activityResult};
+    }
     if(!date.isVacation&&date.weekInMonth===4&&!schedule.includes('FINAL_EXAM')){const assignment=this.MYEvaluateAssignment(date);logs.push(assignment.message);}
     const overwork = this.eventService.MYCheckOverwork(this.player);
     if (overwork.triggered) {
@@ -346,19 +395,6 @@ export class MYGameEngine {
       }
     }
 
-    // 남자 캐릭터가 3학년 1학기까지 미입대 상태면 자동 입대 처리
-    if (
-      nextDate.academicYear === 3 &&
-      nextDate.month === 3 &&
-      nextDate.weekInMonth === 1 &&
-      this.player.gender === 'male'
-    ) {
-      const milRes = this.MYTriggerMilitary();
-      if (milRes.ok) {
-        logs.push(`🪖 [영장 발부] 3학년 진입 전까지 미입대 상태여서 자동 입대했습니다! (${milRes.message})`);
-      }
-    }
-
     return {
       status: 'WEEK_DONE',
       activityResult,
@@ -396,15 +432,18 @@ export class MYGameEngine {
     return { ok: true, requiredIntelligence, ...res };
   }
 
-  MYFinishGame(isBankrupt, bankruptReason = '') {
-    this.endingCandidates = this.endingService.MYEvaluateEndings({
-      gpa: this.examService.MYGetCumulativeGPA(),
-      awardCount: this.eventService.awards.length,
-      money: this.player.money,
-      isBankrupt,
-      bankruptReason,
+  MYFinishGame(isBankrupt,bankruptReason='',isBurnout=false,burnoutReason='',isCheating=false,cheatingReason='') {
+    const awards=this.eventService.awards||[];
+    const occurrenceIds=new Set(awards.filter(id=>/^HACKATHON:[1-4]:(5|11)$/.test(id)));
+    for(const record of this.competitionRecords||[])if(record.won)occurrenceIds.add(record.id);
+    const legacyCount=awards.filter(id=>id==='HACKATHON').length;
+    this.endingCandidates=this.endingService.MYEvaluateEndings({
+      gpa:this.examService.MYGetCumulativeGPA(),awardCount:occurrenceIds.size+legacyCount,
+      passedCerts:awards.filter(id=>MY_CERT_IDS.includes(id)),money:this.player.money,
+      intelligence:this.player.intelligence,toeicScore:this.player.toeicScore||0,
+      isBankrupt,bankruptReason,isBurnout,burnoutReason,isCheating,cheatingReason,
     });
-    return { status: 'ENDED', endings: this.endingCandidates, player: this.player.MYGetState() };
+    return {status:'ENDED',endings:this.endingCandidates,player:this.player.MYGetState(),completedWeeks:this.calendar.elapsedWeek};
   }
 
   MYExportState() {
@@ -413,6 +452,8 @@ export class MYGameEngine {
 
     return {
       elapsedWeek: this.calendar.elapsedWeek,
+      completedWeeks:this.calendar.elapsedWeek,
+      certAttemptsByVacation:Object.fromEntries(Object.entries(this.shopService.certAttemptsByVacation).map(([season,ids])=>[season,[...ids]])),
       militaryLeave:this.calendar.militaryLeave,
       endingCandidates: this.endingCandidates,
       assignmentTotal: this.assignmentService.semesterScore,
@@ -426,6 +467,8 @@ export class MYGameEngine {
       hackathonThreshold: date.isVacation ? null : baseThreshold + 50,
       permanentPrices: this.shopService.MYGetPermanentPriceMap(date.academicYear),
       assignmentThreshold: this.MYGetPrevExamThreshold(),
+      nextWeekAllEfficiencyPenalty:this.eventService.nextWeekAllEfficiencyPenalty,
+      nextWeekStudyEfficiencyPenalty:this.eventService.nextWeekStudyEfficiencyPenalty,
       assignmentHistory: this.assignmentHistory,
       assignmentScore: this.assignmentService.MYGetSemesterScore(),
       restrictedNextWeek: this.restrictedNextWeek,

@@ -1,3 +1,5 @@
+import {MYReadSavedPlan,MYStoreSavedPlan,MYPasteSavedPlan,MYRenderPlanOverview} from './src/ui/MYPlanOverview.js';
+import {MYChooseCampusEvent,MYShowCampusResult} from './src/ui/MYCampusEventView.js';
 import { MYBuildShop, MYShowShopReceipt } from './src/ui/MYShopView.js';
 import { MYBuildAnnualCalendar } from './src/ui/MYAnnualCalendar.js';
 import { MYPlayExamIntro } from './src/ui/MYExamIntro.js';
@@ -5,11 +7,12 @@ import { MYPlaySemesterResult } from './src/ui/MYSemesterResult.js';
 import { MYSolveExamPaper, MYPlayExamScore } from './src/ui/MYExamPaper.js';
 import { MYNewSuddenEvents, MYPlaySuddenEvent, MYPlayMilitaryEvent } from './src/ui/MYSuddenEvent.js';
 import { MYBuildEndingMenu } from './src/ui/MYEndingView.js';
+import { MYPlayGraduation, MYShouldPlayGraduation } from './src/ui/MYGraduationView.js';
 import { MYRunEntrance } from './src/ui/MYEntranceView.js';
 import { MYShowSpoonResult } from './src/ui/MYSpoonView.js';
 import { MYUIEngine } from './src/ui/MYUIEngine.js';
 import { MY_SHOP_ITEMS } from './src/logic/MYShopService.js';
-import { MY_ACTIVITY_RULES } from './src/logic/MYActivityService.js';
+import { MY_ACTIVITY_RULES,MY_INFLATION_RATES } from './src/logic/MYActivityService.js';
 import { MYCalendarYearForTurn } from './src/logic/MYCalendar.js';
 /* [1주차] 도트 배경·캐릭터·활동 그림. [2주차] app.js에서 프레임을 전달해 활동 연출에 사용. */
 (() => {
@@ -510,9 +513,14 @@ function MYRenderGame() {
   const assignmentScore=Number(state.bState?.assignmentScore)||0;
   document.querySelector('#home-assignment-score').textContent=assignmentScore+' / 100';
   document.querySelector('#home-assignment-gauge').value=assignmentScore;
-  document.querySelector('#home-assignment-status').textContent=state.ending?'대학 생활 종료':date.term==='방학'?'방학 · 과제 평가 없음':date.week===4?'이번 주 월말 평가':'월말 자동 평가';
+  document.querySelector('#home-assignment-status').textContent=state.ending?'대학 생활 종료':date.term.includes('방학')?'방학 · 과제 평가 없음':date.week===4?'이번 주 월말 평가':'월말 자동 평가';
   MYRenderCalendar();
   MYRenderStatTiles();
+  let warning=document.querySelector('#burnout-warning');
+  if(!warning){warning=document.createElement('div');warning.id='burnout-warning';warning.className='burnout-warning';warning.setAttribute('role','status');document.querySelector('.dialogue-box').append(warning);}
+  warning.hidden=!!state.ending||(player.health>25&&player.stress<85);
+  warning.replaceChildren();
+  if(!warning.hidden){const icon=document.createElement('img');icon.src='assets/icon-'+(player.health<=25?'health':'stress')+'.png';icon.alt='';const copy=document.createElement('strong');copy.textContent='체력 0 또는 스트레스 100이면 번아웃 자퇴 · 휴식으로 회복하세요';warning.append(icon,copy);}
 }
 
 // ---------- [2주차] 활동 선택 ----------
@@ -538,6 +546,7 @@ async function MYRunWeek() {
     state = response.state;
 
     MYRenderGame();
+    if(state.ending?.some(ending=>ending.id==='EXPELLED_CHEATING')){await MYShowBEnding();return;}
     MYRenderResult(response.result);
 
     scheduleDialog.close();
@@ -578,7 +587,7 @@ async function MYContinueGame() {
 }
 
 
-const game = new MYUIEngine({onExam:MYShowBExam,onExamResult:result=>MYPlayExamScore(result,state.player.name,MYReduceMotion()),onAdvice:MYShowBAdvice,createEnvironment:MYCreateEnvironment}); 
+const game = new MYUIEngine({onSuddenEvent:event=>{scheduleDialog.close();return MYChooseCampusEvent(event);},onSuddenResult:result=>MYShowCampusResult(result,{reduceMotion:MYReduceMotion()}),onExam:MYShowBExam,onExamResult:result=>MYPlayExamScore(result,state.player.name,MYReduceMotion()),onAdvice:MYShowBAdvice,createEnvironment:MYCreateEnvironment}); 
 
 // ---------- 사용자 입력 연결 ----------
 
@@ -888,6 +897,10 @@ function MYOpenSchedule() {
 }
 
 function MYRenderMonthPlan() {
+  MYRenderPlanOverview(document.querySelector('#schedule-overview'),state);
+  const savedPlan=MYReadSavedPlan(localStorage);
+  document.querySelector('#paste-plan-button').disabled=!savedPlan;
+  document.querySelector('#saved-plan-label').textContent=savedPlan?'저장된 계획: '+savedPlan.activities.map(id=>id?activities[id].name:'미선택').join(' · '):'계획을 저장하면 다음 달에도 붙여넣을 수 있어요.';
   const date = MYGetDate(state.completedWeeks);
   document.querySelector('#schedule-date').textContent =
     date.year + '학년 ' + date.term + ' · ' + MYCalendarDate(state.completedWeeks).calendarYear + '년 ' + date.month + '월';
@@ -937,7 +950,8 @@ function MYSelectActivity(event) {
 
 function MYRenderActivityEffects(id){
  const root=document.querySelector('#selected-activity-description');root.replaceChildren();if(!id)return;
- const rule=MY_ACTIVITY_RULES[id==='work'?'partTime':id],labels={health:'체력',intelligence:'지능',stress:'스트레스',money:'소지금'};
+ const rule={...MY_ACTIVITY_RULES[id==='work'?'partTime':id]},labels={health:'체력',intelligence:'지능',stress:'스트레스',money:'소지금'};
+ if(id==='leisure')rule.money*=MY_INFLATION_RATES[MYGetDate(state.completedWeeks).year]||2;
  const heading=document.createElement('div');heading.className='activity-effects-heading';heading.textContent='기본 효과';root.append(heading);
  const grid=document.createElement('div');grid.className='activity-effects-grid';
  for(const [key,value]of Object.entries(rule).filter(([,v])=>v!==0)){
@@ -1030,7 +1044,7 @@ function MYRenderResult(result) {
   }
   MYFitResultDialog();
   const saved=game.MYSave();
-  const reminder=MYNextExamReminder(state.completedWeeks,state.bState?.examThreshold,result.after.intelligence,state.bState?.militaryLeave),notice=document.querySelector('#save-message');notice.replaceChildren();
+  const reminder=state.ending?null:MYNextExamReminder(state.completedWeeks,state.bState?.examThreshold,result.after.intelligence,state.bState?.militaryLeave),notice=document.querySelector('#save-message');notice.replaceChildren();
   if(reminder){
     function MYExamNode(tag,cls,text){const node=document.createElement(tag);node.className=cls;if(text!==undefined)node.textContent=text;return node;}
     const header=MYExamNode('div','exam-quest-head'),icon=MYExamNode('img','exam-quest-icon');icon.src='assets/icon-study.png';icon.alt='';
@@ -1042,8 +1056,8 @@ function MYRenderResult(result) {
     const gauge=MYExamNode('progress','exam-quest-gauge');gauge.max=valid&&target>0?target:1;gauge.value=valid&&target>0?Math.min(target,reminder.intelligence):0;gauge.setAttribute('aria-label','시험 요구 지능 대비 현재 지능');
     const status=MYExamNode('div','exam-quest-status'+(shortage===0?' is-ready':''),valid?(shortage?'목표까지 '+shortage+' 더!':'준비 완료!'):'시험 기준 확인 중');
     notice.append(header,date,labels,gauge,status);
-  }else notice.textContent='남은 학기 시험이 없습니다.';
-  if(!saved.ok){const error=document.createElement('small');error.textContent=saved.message;notice.append(error);}
+  }else notice.textContent=state.ending?'대학 생활이 종료됐어요. 엔딩을 확인하세요.':'남은 학기 시험이 없습니다.';
+  if(!saved.ok){const error=document.createElement('p');error.className='save-failure-alert';error.setAttribute('role','alert');error.textContent='자동 저장 실패 · '+saved.message;notice.prepend(error);}
   const monthEnded=state.completedWeeks%4===0;
   document.querySelector('#next-week-button').textContent=monthEnded?'다음 달 계획하기':'다음 주 계획 확인';
   if(state.ending)document.querySelector('#next-week-button').textContent='엔딩 확인';
@@ -1058,7 +1072,13 @@ function MYFinishResult() {
 }
 
 document.querySelector('#save-plan-button').addEventListener('click',function(){
-  if(MYCommitMonthPlan())document.querySelector('#schedule-error').textContent='계획을 저장했습니다.';
+  if(isRunning||!MYCommitMonthPlan())return;
+  const message=document.querySelector('#schedule-error');if(message.textContent)return;
+  const result=MYStoreSavedPlan(localStorage,MYDraftPlan);message.dataset.tone=result.ok?'success':'error';message.textContent=result.ok?'계획 저장 완료 · 다른 달에도 붙여넣을 수 있어요.':result.message;MYRenderMonthPlan();
+});
+document.querySelector('#paste-plan-button').addEventListener('click',function(){
+  if(isRunning)return;const message=document.querySelector('#schedule-error');
+  try{const saved=MYReadSavedPlan(localStorage);if(!saved)throw new Error('먼저 계획을 저장해주세요.');MYDraftPlan=MYPasteSavedPlan(MYDraftPlan,saved,state.completedWeeks%4);MYRenderMonthPlan();message.dataset.tone='success';message.textContent='저장한 계획을 붙여넣었어요. 완료한 주차는 유지됩니다.';}catch(error){message.dataset.tone='error';message.textContent=error.message;}
 });
 
 // [2주차] 목업 비율을 유지하면서 결과 창도 브라우저 안에 맞춥니다.
@@ -1072,8 +1092,11 @@ window.addEventListener('resize',MYFitResultDialog);
 // 초기 화면의 새 게임/이어하기를 기존 입력·저장 흐름에 연결한다.
 function MYRefreshTitleMenu() {
   const hasSave=game.MYHasSave();
+  const checkpoint=hasSave?game.controller.saveRepo.MYLoadCheckpoint():null;
+  const hasEnding=!!checkpoint?.data?.endingCandidates?.length;
   document.querySelector('#title-continue-button').disabled=!hasSave;
-  document.querySelector('#title-save-note').textContent=hasSave?'저장된 대학 생활을 이어갈 수 있어요.':'새 게임을 눌러 대학 생활을 시작하세요.';
+  document.querySelector('#title-continue-button').textContent=hasEnding?'엔딩 다시보기':'이어하기';
+  document.querySelector('#title-save-note').textContent=hasEnding?'새 게임으로 다음 대학 생활을 시작하세요.':hasSave?'저장된 대학 생활을 이어갈 수 있어요.':'새 게임을 눌러 대학 생활을 시작하세요.';
 }
 document.querySelector('#title-new-button').addEventListener('click',MYShowNameInput);
 document.querySelector('#title-continue-button').addEventListener('click',MYContinueGame);
@@ -1104,8 +1127,8 @@ document.querySelector('#setting-motion').addEventListener('change',MYSaveSettin
 // 게임 판단은 Worker에 요청하고 화면은 결과만 표시한다.
 function MYBParagraph(text) {const p=document.createElement('p');p.textContent=text;return p;}
 function MYBContent(title) {
- const dialog=document.querySelector('#b-content-dialog');dialog.classList.remove('shop-dialog','paper-calendar-dialog','assignment-guide-dialog');dialog.querySelector('.shop-checkout')?.remove();document.querySelector('#b-content-title').textContent=title;
- const body=document.querySelector('#b-content-body');body.classList.remove('ending-content','ending-gallery','growth-records','schedule-board','annual-calendar','assignment-guide','assignment-history-body');body.replaceChildren();
+ const dialog=document.querySelector('#b-content-dialog');dialog.classList.remove('shop-dialog','paper-calendar-dialog','assignment-guide-dialog','ending-dialog','career-dialog');dialog.querySelector('.shop-checkout')?.remove();document.querySelector('#b-content-title').textContent=title;
+ const body=document.querySelector('#b-content-body');body.classList.remove('ending-content','ending-gallery','career-selector','growth-records','schedule-board','annual-calendar','assignment-guide','assignment-history-body');body.replaceChildren();
  if(!dialog.open)dialog.showModal();return body;
 }
 function MYShowBAdvice(advice) {
@@ -1125,11 +1148,28 @@ async function MYShowBExam(exam) {
  return MYSolveExamPaper(exam,state.player.name);
 }
 document.querySelector('#b-content-close').addEventListener('click',()=>document.querySelector('#b-content-dialog').close());
-function MYShowBEnding() {
- if(!state?.ending)return;
- try{localStorage.setItem('MY_GAME_CLEARED','true');}catch{}
- const body=MYBContent('대학 생활 결과');
- MYBuildEndingMenu(body,state,MYReduceMotion());
+let MYEndingOpening=false;
+function MYReturnToTitleAfterEnding(){
+ const saved=game.MYSave();
+ for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
+ MYEndingOpening=false;MYRefreshTitleMenu();MYShowScreen('title-screen');
+ if(!saved.ok)document.querySelector('#title-save-note').textContent='엔딩을 확인했어요. 저장 실패: '+saved.message;
+ document.querySelector('#title-new-button').focus({preventScroll:true});
+}
+async function MYShowBEnding() {
+ if(!state?.ending||MYEndingOpening)return;
+ MYEndingOpening=true;
+ try{
+  try{localStorage.setItem('MY_GAME_CLEARED','true');}catch{}
+  let graduationSave;
+  if(MYShouldPlayGraduation(state,game.meta)){
+   await MYPlayGraduation(state,MYReduceMotion());
+   game.MYMarkGraduationSeen();state=game.MYGetState();graduationSave=game.MYSave();
+  }
+  const body=MYBContent('대학 생활 결과');
+  if(graduationSave&&!graduationSave.ok){const warning=MYBParagraph('자동 저장 실패 · '+graduationSave.message);warning.className='save-failure-alert';warning.setAttribute('role','alert');body.append(warning);}
+  MYBuildEndingMenu(body,state,MYReduceMotion(),MYReturnToTitleAfterEnding);
+ }finally{MYEndingOpening=false;}
 }
 function MYHiddenUnlocked(){try{return localStorage.getItem('MY_GAME_CLEARED')==='true';}catch{return false;}}
 async function MYBAction(type,payload,refresh) {
@@ -1166,8 +1206,9 @@ function MYShowBSchedule() {
  MYRow(contest,'개최 일정','매년 5월·11월 3주차');MYRow(contest,'수상 요구 지능',competitionOpen?String(raw.hackathonThreshold):'개최 주차에 확인');contest.append(MYNode('p','schedule-note','매회 한 번 참가할 수 있어요. 수상 결과와 관계없이 다음 대회에 다시 도전할 수 있어요.'));
  const competition=document.createElement('button');competition.textContent='대회 / 해커톤 참가';competition.disabled=!!state.ending || state.bState.hackathonThreshold===null;competition.addEventListener('click',()=>MYBAction('COMPETITION',{compId:'HACKATHON'},MYShowBSchedule));body.append(competition);
  competition.disabled=!!state.ending||!competitionOpen||competitionDone;if(competitionDone)competition.textContent='참가 완료';else if(!competitionOpen)competition.textContent='개최 주차에 참가';contest.append(competition);grid.append(contest);
- const militaryCard=MYCard('icon-health.png','군 복무',state.player.isMilitaryDone?'복무 완료':'선택 이벤트');militaryCard.append(MYNode('p','schedule-note','2년간 군 휴학 후 복학합니다. 나이·달력은 2년 증가하고, 학업 진도는 유지돼요. 복무 보상과 지능 30% 감소가 적용됩니다.'));
- const military=document.createElement('button');military.textContent='군대 이벤트';military.disabled=!!state.ending || state.player.gender!=='male'||state.player.isMilitaryDone;
+ const militaryCard=MYCard('icon-military-helmet.svg','군 복무',state.player.isMilitaryDone?'복무 완료':'선택 사항');militaryCard.append(MYNode('p','schedule-note',state.player.isMilitaryDone?'2년 복무 완료 · 같은 학기로 복학':'2년 후 같은 학기로 복학 · 나이 +2세'));
+ MYRow(militaryCard,'군 적금','+600만 원');MYRow(militaryCard,'지능','−30%');
+ const military=document.createElement('button');military.textContent=state.player.isMilitaryDone?'군 복무 완료':'군 복무 선택';military.disabled=!!state.ending || state.player.gender!=='male'||state.player.isMilitaryDone;
  military.addEventListener('click',()=>{if(window.confirm('2년간 군 휴학 후 복학할까요? 나이와 달력이 2년 증가합니다. 지능이 30% 감소하고 군 적금·체력 효과가 적용됩니다.'))MYBAction('MILITARY',{},MYShowBSchedule);});militaryCard.append(military);grid.append(militaryCard);
 }
 function MYShowBRecords() {
@@ -1179,7 +1220,7 @@ function MYShowBRecords() {
  function MYSection(title){const section=MYNode('section','record-section');section.append(MYNode('h3','',title));body.append(section);return section;}
  const records=raw.academicRecords||[],awards=raw.awards||[],gpa=records.length?records.reduce((sum,r)=>sum+Number(r.gradePoint),0)/records.length:null;
  const summary=MYNode('div','record-summary');
- for(const [icon,label,value] of [['icon-study.png','누적 학점',gpa===null?'—':gpa.toFixed(2)+' / 4.5'],['icon-intelligence.png','지능',String(state.player.intelligence)],['shop-certificate.svg','수상·자격증',awards.length+'개'],['shop-toeic_ticket.svg','토익',raw.player.toeicScore?raw.player.toeicScore+'점':'미응시']]){const card=MYNode('div','record-summary-card');card.append(MYArt(icon),MYNode('span','',label),MYNode('strong','',value));summary.append(card);}body.append(summary);
+ for(const [icon,label,value] of [['icon-study.png','누적 학점',gpa===null?'—':gpa.toFixed(2)+' / 4.5'],['icon-intelligence.png','지능',String(state.player.intelligence)],['shop-certificate.svg','대회 수상',new Set(awards.filter(id=>/^HACKATHON:[1-4]:(5|11)$/.test(id))).size+'회'],['shop-certificate.svg','자격증',new Set(awards.filter(id=>MY_SHOP_ITEMS[id]?.type==='cert_ticket')).size+' / 7종'],['shop-toeic_ticket.svg','토익',raw.player.toeicScore?raw.player.toeicScore+'점':'미응시']]){const card=MYNode('div','record-summary-card');card.append(MYArt(icon),MYNode('span','',label),MYNode('strong','',value));summary.append(card);}body.append(summary);
  const academic=MYSection('학기별 성적');const chart=MYNode('div','record-chart');chart.setAttribute('aria-label','8개 학기 성적');
  for(let year=1;year<=4;year++)for(let term=1;term<=2;term++){const rec=records.find(r=>r.semesterId===year+'-'+term),col=MYNode('div','record-column'),track=MYNode('div','record-bar-track'),fill=MYNode('div','record-bar-fill');fill.style.height=rec?Math.max(0,Math.min(100,Number(rec.gradePoint)/4.5*100))+'%':'0%';track.append(fill);col.append(MYNode('strong','',rec?rec.grade:'—'),track,MYNode('span','',year+'-'+term));col.title=rec?rec.gradePoint+' / 4.5 · '+rec.weightedScore+'점':'아직 확정된 성적 없음';chart.append(col);}academic.append(chart);
  if(!records.length)academic.append(MYNode('p','record-caption','학기가 끝나면 성적이 기록됩니다.'));
@@ -1190,7 +1231,7 @@ function MYShowBRecords() {
  const events=MYSection('대학 생활 발자취');const timeline=MYNode('div','record-timeline');
  const entries=raw.eventHistory||[];
  if(!entries.length)timeline.append(MYNode('p','record-caption','이벤트를 경험하면 이곳에 남아요.'));
- for(const record of entries.slice().reverse()){const labels={OVERWORK:['icon-rest.png','과로 · 회복이 필요한 한 주'],BREAKUP:['icon-stress.png','이별을 경험했어요'],MILITARY:['icon-health.png','군 복무를 마치고 복학']},[icon,label]=labels[record.type]||['icon-study.png',record.message||record.type||'이벤트 발생'];const entry=MYNode('div','record-timeline-entry');entry.append(MYArt(icon),MYNode('span','',record.type==='MILITARY'&&record.militaryLeave?.enlistYear?label+' ('+record.militaryLeave.enlistYear+'년 → '+record.militaryLeave.returnYear+'년)':label));timeline.append(entry);}events.append(timeline);
+ for(const record of entries.slice().reverse()){const labels={OVERWORK:['icon-rest.png','과로 · 회복이 필요한 한 주'],BREAKUP:['icon-stress.png','이별을 경험했어요'],MILITARY:['icon-health.png','군 복무를 마치고 복학']},[icon,label]=labels[record.type]||['icon-study.png',record.type==='CAMPUS_SUDDEN_EVENT'?record.title+' · '+record.choice+' 선택 · '+(record.success?'성공':'실패'):record.message||record.type||'이벤트 발생'];const entry=MYNode('div','record-timeline-entry');entry.append(MYArt(icon),MYNode('span','',record.type==='MILITARY'&&record.militaryLeave?.enlistYear?label+' ('+record.militaryLeave.enlistYear+'년 → '+record.militaryLeave.returnYear+'년)':label));timeline.append(entry);}events.append(timeline);
 }
 document.querySelector('#shop-button').addEventListener('click',MYShowBShop);
 //  상태별 자율 수행에 따라 실제 변화량은 달라진다.

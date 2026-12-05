@@ -1,8 +1,9 @@
 // src/logic/MYActivityService.js
 
+export const MY_INFLATION_RATES={1:1,2:1.25,3:1.5,4:2};
 export const MY_ACTIVITY_RULES = {
   study: { health: -15, intelligence: 20, stress: 15, money: 0 },
-  partTime: { health: -15, intelligence: 0, stress: 15, money: 600000 },
+  partTime: { health: -15, intelligence: 0, stress: 15, money: 500000 },
   leisure: { health: 30, intelligence: 0, stress: -30, money: -100000 },
   rest: { health: 20, intelligence: 0, stress: -15, money: 0 },
 };
@@ -21,7 +22,7 @@ const MY_MODE_MULTIPLIERS = {
 };
 
 export class MYActivityService {
-  MYEvaluateActivity(activityId, selectedMode, playerState, permanentItems = []) {
+  MYEvaluateActivity(activityId, selectedMode, playerState, permanentItems = [], penalties = {}) {
     const base = MY_ACTIVITY_RULES[activityId];
     if (!base) {
       throw new Error(`알 수 없는 활동입니다: ${activityId}`);
@@ -38,6 +39,7 @@ export class MYActivityService {
     let intelligence = base.intelligence * mult.intelligence;
     let stress = base.stress * mult.stress;
     let money = base.money * mult.money;
+    if(activityId==='leisure'&&money<0)money*=MY_INFLATION_RATES[playerState.academicYear||1]||2;
 
     if(playerState.stress>=70){if(activityId==='study'&&intelligence>0)intelligence*=.8;if(activityId==='partTime'&&money>0)money*=.8;}
 
@@ -55,6 +57,8 @@ export class MYActivityService {
       stress *= 0.85;
     }
 
+    if(activityId==='study')intelligence*=(penalties.allActivitiesFactor??1)*(penalties.studyFactor??1);
+    if(activityId==='partTime')money*=penalties.allActivitiesFactor??1;
     return {
       activityId,
       mode: selectedMode,

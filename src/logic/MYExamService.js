@@ -121,6 +121,9 @@ export class MYExamService {
     }
 
     const { examType, certId, certName, questions } = this.currentExam;
+    if(!Array.isArray(answers)||answers.length!==questions.length||!questions.every((q,index)=>Number.isInteger(answers[index])&&answers[index]>=0&&answers[index]<q.options.length)){
+      return {ok:false,reason:'모든 문항에 유효한 답안을 선택해주세요.'};
+    }
     let correctCount = 0;
 
     const reviews = questions.map((q, idx) => {

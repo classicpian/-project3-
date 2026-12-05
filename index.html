@@ -150,6 +150,7 @@
       </button>
     </header>
 
+    <div class="schedule-layout"><section class="schedule-planning">
     <p id="schedule-date"></p>
     <p>주차를 누른 뒤 활동을 골라주세요. 실행은 한 주씩 진행합니다.</p><div id="month-plan-weeks"></div>
 
@@ -184,9 +185,10 @@
 
     <p id="schedule-error" class="error-text" role="alert"></p>
 
-    <button id="save-plan-button" type="button" disabled>계획 저장</button><button id="run-week-button" class="primary-button" disabled>
+    <p id="saved-plan-label" class="saved-plan-label"></p></section><aside id="schedule-overview" class="schedule-overview" aria-label="현재 상태와 납부 일정"></aside></div><div class="schedule-actions">
+    <button id="save-plan-button" type="button" disabled>계획 저장</button><button id="paste-plan-button" type="button" disabled>저장한 계획 붙여넣기</button><button id="run-week-button" class="primary-button" disabled>
       이번 주 시작
-    </button>
+    </button></div>
   </div>
 </dialog>
 
