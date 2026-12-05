@@ -204,7 +204,7 @@ export class MYShopService {
       if (seasonKey && this.certAttemptsByVacation[seasonKey]?.has(itemId)) {
         return {
           ok: false,
-          reason: `이번 방학(${seasonKey})에는 ${item.name}을 이미 1회 응시했습니다. 다음 방학에 다시 도전해 주세요.`,
+          reason: `이번 방학에는 ${item.name}을 이미 1회 응시했습니다. 다음 방학에 다시 도전해 주세요.`,
         };
       }
     }
@@ -274,7 +274,7 @@ export class MYShopService {
       return {
         ok: true,
         item,
-        message: `[${seasonKey || '방학'}] ${item.name} 접수 완료! (해당 방학 1회 응시 · 4문제 중 3문제 이상 합격)`,
+        message: `[${academicYear}학년 ${(context.month ?? dateObj?.month ?? 7) === 7 || (context.month ?? dateObj?.month ?? 7) === 8 ? '여름방학' : '겨울방학'}] ${item.name} 접수 완료! (해당 방학 1회 응시 · 4문제 중 3문제 이상 합격)`,
       };
     }
 

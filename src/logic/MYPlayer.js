@@ -1,5 +1,6 @@
 // src/logic/MYPlayer.js
 
+
 export const MY_SPOON_TYPES = {
   diamond: { id: 'diamond', label: '💎 다이아 수저', desc: '학비·월세 전액 지원' },
   gold: { id: 'gold', label: '🥇 금수저', desc: '월세 전액 지원' },
@@ -51,7 +52,8 @@ export class MYPlayer {
       stress: this.stress,
       money: this.money,
       toeicScore: this.toeicScore,
-      spoon: this.spoon,
+      spoon: this.spoon, isBrokenUp: Boolean(this.isBrokenUp), isMilitaryDone: Boolean(this.isMilitaryDone),
     };
   }
 }
+

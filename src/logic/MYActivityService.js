@@ -1,12 +1,6 @@
 // src/logic/MYActivityService.js
 
-export const MY_INFLATION_RATES = {
-  1: 1.0,
-  2: 1.25,
-  3: 1.5,
-  4: 2.0,
-};
-
+export const MY_INFLATION_RATES={1:1,2:1.25,3:1.5,4:2};
 export const MY_ACTIVITY_RULES = {
   study: { health: -15, intelligence: 20, stress: 15, money: 0 },
   partTime: { health: -15, intelligence: 0, stress: 15, money: 500000 },
@@ -28,65 +22,26 @@ const MY_MODE_MULTIPLIERS = {
 };
 
 export class MYActivityService {
-  MYEvaluateActivity(
-    activityId,
-    selectedMode,
-    playerState,
-    permanentItems = [],
-    penalties = { allActivitiesFactor: 1.0, studyFactor: 1.0 }
-  ) {
+  MYEvaluateActivity(activityId, selectedMode, playerState, permanentItems = [], penalties = {}) {
     const base = MY_ACTIVITY_RULES[activityId];
     if (!base) {
       throw new Error(`알 수 없는 활동입니다: ${activityId}`);
     }
 
-    const mult = MY_MODE_MULTIPLIERS[selectedMode.id] || {
+    const mult = MY_MODE_MULTIPLIERS[selectedMode.modeId] || {
       health: 1.0,
       intelligence: 1.0,
       stress: 1.0,
       money: 1.0,
     };
 
-    const academicYear =
-      playerState?.academicYear ||
-      playerState?.grade ||
-      selectedMode?.academicYear ||
-      1;
-    const inflationRate = MY_INFLATION_RATES[academicYear] || 2.0;
-
-    const allFactor = penalties?.allActivitiesFactor ?? 1.0;
-    const studyFactor =
-      activityId === 'study' ? (penalties?.studyFactor ?? 1.0) : 1.0;
-
     let health = base.health * mult.health;
     let intelligence = base.intelligence * mult.intelligence;
     let stress = base.stress * mult.stress;
     let money = base.money * mult.money;
+    if(activityId==='leisure'&&money<0)money*=MY_INFLATION_RATES[playerState.academicYear||1]||2;
 
-    // 여가 비용 학년별 인플레이션 적용
-    if (activityId === 'leisure' && money < 0) {
-      money *= inflationRate;
-    }
-
-    // 돌발 이벤트 실패 패널티(다음 주 활동/공부 효율 -20%) 적용
-    if (allFactor !== 1.0) {
-      if (intelligence > 0) intelligence *= allFactor;
-      if (money > 0) money *= allFactor;
-      if (health > 0) health *= allFactor;
-      if (stress < 0) stress *= allFactor;
-    }
-    if (studyFactor !== 1.0 && intelligence > 0) {
-      intelligence *= studyFactor;
-    }
-
-    if (playerState.stress >= 70) {
-      if (activityId === 'study' && intelligence > 0) {
-        intelligence *= 0.8;
-      }
-      if (activityId === 'partTime' && money > 0) {
-        money *= 0.8;
-      }
-    }
+    if(playerState.stress>=70){if(activityId==='study'&&intelligence>0)intelligence*=.8;if(activityId==='partTime'&&money>0)money*=.8;}
 
     if (permanentItems.includes('gemini_sub') && activityId === 'study') {
       intelligence *= 1.2;
@@ -102,6 +57,8 @@ export class MYActivityService {
       stress *= 0.85;
     }
 
+    if(activityId==='study')intelligence*=(penalties.allActivitiesFactor??1)*(penalties.studyFactor??1);
+    if(activityId==='partTime')money*=penalties.allActivitiesFactor??1;
     return {
       activityId,
       mode: selectedMode,

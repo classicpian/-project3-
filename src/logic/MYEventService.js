@@ -231,13 +231,15 @@ export const MY_SUDDEN_EVENTS = [
   },
 ];
 
+// src/logic/MYEventService.js
+
 export class MYEventService {
   constructor() {
     this.weeksWithoutLeisure = 0; // 여가 미수행 연속 주차
     this.awards = [];             // 대회 수상 및 자격증 기록
     this.eventHistory = [];
-    this.nextWeekAllEfficiencyPenalty = 0;   // 0 ~ 0.5 (예: 0.2면 다음 주 활동 효율 -20%)
-    this.nextWeekStudyEfficiencyPenalty = 0; // 0 ~ 0.5 (예: 0.2면 다음 주 공부 효율 -20%)
+    this.nextWeekAllEfficiencyPenalty=0;
+    this.nextWeekStudyEfficiencyPenalty=0;
   }
 
   // 다음 주 활동/공부 효율 배율 조회 및 1주 적용 후 초기화
@@ -250,17 +252,33 @@ export class MYEventService {
   }
 
   // 12종 캠퍼스 돌발 이벤트 추첨
-  MYPickSuddenEvent(triggerChance = 0.3, randomValue = Math.random()) {
+  MYPickSuddenEvent(triggerChance = 0.3, randomValue = Math.random(), context = {}) {
     if (randomValue >= triggerChance) {
       return null;
     }
-    const idx = Math.floor(Math.random() * MY_SUDDEN_EVENTS.length);
-    return MY_SUDDEN_EVENTS[idx];
+    const {date,activityId,week}=context;
+    if(!date||date.isGraduated)return null;
+    const history=this.eventHistory.filter(e=>e.type==='CAMPUS_SUDDEN_EVENT');
+    const seenEventIds=new Set(history.map(e=>e.eventId));
+    const last=history.at(-1);
+    if(last&&week-last.week<3)return null;
+    const pool=MY_SUDDEN_EVENTS.filter(e=>{
+      if(seenEventIds.has(e.id))return false;
+      if([1,6,7,8,10].includes(e.id))return !date.isVacation&&activityId==='study';
+      if([3,12].includes(e.id))return activityId==='study';
+      if(e.id===2)return activityId==='partTime';
+      if([4,5].includes(e.id))return activityId==='study'&&[4,6,10,12].includes(date.month)&&date.weekInMonth>=3;
+      if(e.id===9)return activityId==='study'&&[2,8].includes(date.month)&&date.weekInMonth===4&&(date.month!==2||date.academicYear<4);
+      if(e.id===11)return [5,9].includes(date.month)&&activityId==='leisure';
+      return false;
+    });
+    return pool.length?pool[Math.floor(Math.random()*pool.length)]:null;
   }
 
   // 선택지(A / B) 판정 및 플레이어 반영
   MYResolveSuddenEvent(player, eventObj, choiceKey = 'A', randomValue = Math.random()) {
-    const normalizedKey = String(choiceKey || 'A').toUpperCase() === 'B' ? 'B' : 'A';
+    if(!['A','B'].includes(choiceKey))return {ok:false,reason:'A 또는 B를 선택해주세요.'};
+    const normalizedKey = choiceKey;
     const option = eventObj?.options?.[normalizedKey] || eventObj?.options?.A;
     if (!option) {
       return { ok: false, reason: '유효하지 않은 선택지입니다.' };
@@ -269,6 +287,7 @@ export class MYEventService {
     const success = randomValue < (option.successRate ?? 0.5);
     const rawEffect = success ? option.onSuccess : option.onFailure;
 
+    const before=player.MYGetState();
     const delta = {
       health: rawEffect.health || 0,
       intelligence: rawEffect.intelligence || 0,
@@ -277,6 +296,7 @@ export class MYEventService {
     };
 
     player.MYApplyDelta(delta);
+    for(const key of Object.keys(delta))delta[key]=Number((player[key]-before[key]).toFixed(1));
 
     if (rawEffect.nextWeekAllEfficiencyPenalty) {
       this.nextWeekAllEfficiencyPenalty = Math.min(
@@ -398,19 +418,20 @@ export class MYEventService {
 
   // 대회/해커톤 결과 판정
   MYResolveCompetition(player, compId, requiredIntelligence) {
+    const parts=compId.split(':'),label=parts.length===3?`${parts[1]}학년 ${parts[2]}월 해커톤`:'해커톤';
     if (player.intelligence >= requiredIntelligence) {
       const prize = 1000000;
       player.MYApplyDelta({ money: prize, intelligence: 20, health: -15 });
       this.awards.push(compId);
       return {
         won: true,
-        message: `대회(${compId})에서 수상했습니다! (상금 100만 원, 지능 +20)`,
+        message: `${label}에서 수상했습니다! (상금 100만 원, 지능 +20, 체력 -15)`,
       };
     }
     player.MYApplyDelta({ health: -15, stress: 15 });
     return {
       won: false,
-      message: `대회(${compId})에서 아쉽게 탈락했습니다. (체력 -15, 스트레스 +15)`,
+      message: `${label}에서 아쉽게 탈락했습니다. (체력 -15, 스트레스 +15)`,
     };
   }
 }

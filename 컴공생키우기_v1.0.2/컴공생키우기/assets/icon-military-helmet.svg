@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" shape-rendering="crispEdges">
+  <title>군용 방탄모</title>
+  <path fill="#25352b" d="M17 40h5v12h6v5h10v-5h6V40h5v15h-6v6H23v-6h-6z"/>
+  <path fill="#526145" d="M20 43h3v8h6v4h8v-4h6v-8h3v11h-6v4H26v-4h-6z"/>
+  <path fill="#233029" d="M25 6h16v3h8v5h5v7h4v12h3v13h-8v4H11v-4H3V33h3V21h4v-7h6V9h9z"/>
+  <path fill="#65744e" d="M25 10h16v3h7v5h4v7h3v12h3v6h-8v4H14v-4H6v-6h3V25h4v-7h5v-5h7z"/>
+  <path fill="#879363" d="M25 12h13v4H24v4h-6v7h-4v9h-3V25h4v-7h5v-3h5z"/>
+  <path fill="#41573d" d="M33 16h11v4h5v7H36v-5h-7v-4h4zM13 32h11v-5h7v7h-4v7H13zM40 32h14v9H39v-5h-6v-4z"/>
+  <path fill="#96835b" d="M25 22h9v5h-5v4h-7v-5h3zM45 24h7v6h-8v-3h-4v-3zM30 38h7v6h-9v-3h2z"/>
+  <path fill="#3d5038" d="M6 39h11v4h33v-4h8v5h-7v4H13v-4H6z"/>
+  <path fill="#a0a977" d="M14 40h16v2H14zM35 40h13v2H35z"/>
+</svg>

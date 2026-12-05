@@ -6,6 +6,7 @@ export class MYUIEngine {
     this.hooks=hooks;this.raw=null;this.meta=null;this.pending=null;
     this.controller=new MYGameController({
       onState:msg=>this.MYReceive(msg),onWeekDone:msg=>this.MYReceive(msg),
+      onWaitSuddenEvent:msg=>this.MYWaitSuddenEvent(msg),
       onWaitExam:msg=>this.MYWaitExam(msg),onAdvice:advice=>hooks.onAdvice?.(advice),
       onError:reason=>this.MYFail(reason)
     });
@@ -15,13 +16,16 @@ export class MYUIEngine {
     if(this.pending){clearTimeout(this.pending.timer);const p=this.pending;this.pending=null;p.reject(new Error(reason));}
     else this.hooks.onAdvice?.([reason]);
   }
-  MYReceive(msg) {
+  async MYReceive(msg) {
     if(!this.pending || msg.requestId!==this.pending.requestId)return;
     clearTimeout(this.pending.timer);
     this.raw=structuredClone(msg.state);
     if(msg.ended && msg.endings?.length)this.raw.endingCandidates=msg.endings;
     if(msg.type==='WEEK_DONE'){this.MYNormalizeMeta();msg.saveRes=this.MYSave();}
     if(this.raw.endingCandidates?.length){try{localStorage.setItem('MY_GAME_CLEARED','true');}catch{}}
+    try{if(msg.result?.suddenResult)await this.hooks.onSuddenResult?.(msg.result.suddenResult);}
+    catch(error){this.MYFail(error.message||'선택 결과 화면을 표시하지 못했습니다.');return;}
+    if(!this.pending)return;
     const p=this.pending;this.pending=null;p.resolve(msg);
   }
   MYCommand(type,payload={}) {
@@ -32,10 +36,16 @@ export class MYUIEngine {
       this.controller.MYSendCommand(type,payload);
     });
   }
+  async MYWaitSuddenEvent(msg){
+    if(!this.pending||msg.requestId!==this.pending.requestId)return;
+    clearTimeout(this.pending.timer);
+    try{if(!this.hooks.onSuddenEvent)throw new Error('이벤트 화면 연결이 필요합니다.');const choice=await this.hooks.onSuddenEvent(msg.event);if(!this.pending)return;this.pending.requestId=this.controller.requestSeq+1;this.pending.timer=setTimeout(()=>this.MYFail('이벤트 처리 응답이 없습니다.'),15000);this.controller.MYSendCommand('RESOLVE_SUDDEN_EVENT',{choice});}catch(e){this.MYFail(e.message);}
+  }
   async MYWaitExam(msg) {
     if(!this.pending || msg.requestId!==this.pending.requestId)return;
     clearTimeout(this.pending.timer);
     try {
+      if(msg.suddenResult)await this.hooks.onSuddenResult?.(msg.suddenResult);
       if(msg.examResult)await this.hooks.onExamResult?.(msg.examResult);
       const answers=await this.hooks.onExam(msg.exam);
       if(!this.pending)return;
@@ -64,6 +74,7 @@ export class MYUIEngine {
       ending:this.raw.endingCandidates, bState:{...this.raw,ui:this.meta}});
   }
   MYSetIntroPhase(phase) {this.meta.introPhase=phase;return this.MYGetState();}
+  MYMarkGraduationSeen() {this.meta.graduationSeen=true;return this.MYGetState();}
   MYSetMonthPlan(plan) {
     if(!this.raw || this.raw.endingCandidates)throw new Error('게임이 시작되지 않았거나 종료되었습니다.');
     this.MYNormalizeMeta();const current=this.raw.elapsedWeek%4;
