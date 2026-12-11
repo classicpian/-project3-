@@ -22,7 +22,7 @@ const MY_MODE_MULTIPLIERS = {
   normal_work: { health: 1.0, intelligence: 1.0, stress: 1.0, money: 1.0 },
   safe_work: { health: 0.7, intelligence: 1.0, stress: 0.7, money: 0.85 },
   normal_leisure: { health: 1.0, intelligence: 1.0, stress: 1.0, money: 1.0 },
-  light_leisure: { health: 0.8, intelligence: 1.0, stress: 0.7, money: 0.5 },
+  light_leisure: { health: 1.0, intelligence: 1.0, stress: 1.0, money: 1.0 },
   sleep_rest: { health: 1.3, intelligence: 1.0, stress: 0.8, money: 1.0 },
   mental_rest: { health: 0.8, intelligence: 1.0, stress: 1.4, money: 1.0 },
 };
@@ -40,19 +40,26 @@ export class MYActivityService {
       throw new Error(`알 수 없는 활동입니다: ${activityId}`);
     }
 
-    const mult = MY_MODE_MULTIPLIERS[selectedMode.id] || {
+    // 여가(leisure)는 항상 체력 +30, 스트레스 -30, 소지금 -100,000원 고정
+    if (activityId === 'leisure') {
+      return {
+        activityId,
+        mode: selectedMode,
+        delta: {
+          health: 30,
+          intelligence: 0,
+          stress: -30,
+          money: -100000,
+        },
+      };
+    }
+
+    const mult = MY_MODE_MULTIPLIERS[selectedMode?.id] || {
       health: 1.0,
       intelligence: 1.0,
       stress: 1.0,
       money: 1.0,
     };
-
-    const academicYear =
-      playerState?.academicYear ||
-      playerState?.grade ||
-      selectedMode?.academicYear ||
-      1;
-    const inflationRate = MY_INFLATION_RATES[academicYear] || 2.0;
 
     const allFactor = penalties?.allActivitiesFactor ?? 1.0;
     const studyFactor =
@@ -62,11 +69,6 @@ export class MYActivityService {
     let intelligence = base.intelligence * mult.intelligence;
     let stress = base.stress * mult.stress;
     let money = base.money * mult.money;
-
-    // 여가 비용 학년별 인플레이션 적용
-    if (activityId === 'leisure' && money < 0) {
-      money *= inflationRate;
-    }
 
     // 돌발 이벤트 실패 패널티(다음 주 활동/공부 효율 -20%) 적용
     if (allFactor !== 1.0) {
